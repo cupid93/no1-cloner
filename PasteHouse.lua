@@ -1,6 +1,5 @@
 --[[
-    PasteHouse.lua  (Improved)
-    Pastes a layout into the house you are standing in.
+    PasteHouse.lua (Fixed + Textures)
 ]]
 
 local Players = game:GetService("Players")
@@ -11,7 +10,6 @@ local API = RS:WaitForChild("API", 10)
 
 local PasteHouse = {}
 
--- Remotes
 local function getRemote(name)
     return API and API:FindFirstChild(name)
 end
@@ -19,17 +17,14 @@ end
 local R = {
     GetFurniture = getRemote("HousingAPI/GetFurnitureWithinHouse"),
     Buy          = getRemote("HousingAPI/BuyFurnitures"),
-    Push         = getRemote("HousingAPI/PushFurnitureChanges"),
     Remove       = getRemote("HousingAPI/SellFurniture"),
     Subscribe    = getRemote("HousingAPI/SubscribeToHouse"),
+    BuyTexture   = getRemote("HousingAPI/BuyTexture"),
 }
 
 local ClientData  = require(RS.ClientModules.Core.ClientData)
 local FurnitureDB = require(RS.ClientDB.Housing.FurnitureDB)
 
--------------------------------------------------
--- Helpers
--------------------------------------------------
 local function buyKind(id)
     local db = FurnitureDB[id]
     if type(db) == "table" and db.interactable_kind and FurnitureDB[db.interactable_kind] then
@@ -51,19 +46,13 @@ local function invoke(remote, timeout, ...)
     end)
 
     local t0 = os.clock()
-    while not done and os.clock() - t0 < (timeout or 25) do
+    while not done and os.clock() - t0 < (timeout or 30) do
         task.wait(0.05)
     end
-
-    if not done then
-        return false, "timeout"
-    end
+    if not done then return false, "timeout" end
     return ok, res
 end
 
--------------------------------------------------
--- Read current house
--------------------------------------------------
 function PasteHouse.readCurrentHouse()
     local hi = ClientData.get("house_interior")
     if not (hi and hi.house_id and hi.player == LP) then
@@ -72,7 +61,7 @@ function PasteHouse.readCurrentHouse()
 
     if R.Subscribe then
         pcall(function() R.Subscribe:FireServer(LP) end)
-        task.wait(0.5)
+        task.wait(0.6)
     end
 
     local ok, res = invoke(R.GetFurniture, 15, hi.house_id)
@@ -93,16 +82,19 @@ function PasteHouse.readCurrentHouse()
             }
         end
     end
-    return items, hi.house_id
+    return items, hi.house_id, hi
 end
 
--------------------------------------------------
--- Make buy request
--------------------------------------------------
 local function makeBuyRequest(it)
     local colors = nil
     if type(it.colors) == "table" then
-        colors = table.clone(it.colors)
+        colors = {}
+        for k, v in pairs(it.colors) do
+            if typeof(v) == "Color3" then
+                colors[k] = v
+            end
+        end
+        if next(colors) == nil then colors = nil end
     end
 
     return {
@@ -115,9 +107,6 @@ local function makeBuyRequest(it)
     }
 end
 
--------------------------------------------------
--- Main paste function
--------------------------------------------------
 function PasteHouse.paste(layout, options)
     options = options or {}
     local clearLeftovers = options.clearLeftovers ~= false
@@ -126,49 +115,59 @@ function PasteHouse.paste(layout, options)
         return false, "No layout loaded"
     end
 
-    -- Must be in your own house
-    local existing, houseId = PasteHouse.readCurrentHouse()
+    local existing, houseId, hi = PasteHouse.readCurrentHouse()
     if not existing then
         return false, tostring(houseId)
     end
 
-    print("[PasteHouse] Starting paste of", #layout.items, "pieces into house", houseId)
+    print("[Paste] Starting paste:", #layout.items, "pieces")
 
-    -- Clear existing furniture first
-    if clearLeftovers and #existing > 0 then
+    -- Clear existing
+    if clearLeftovers and #existing > 0 and R.Remove then
         local uniques = {}
         for _, it in ipairs(existing) do
-            if it.unique then
-                uniques[#uniques + 1] = it.unique
-            end
+            if it.unique then uniques[#uniques + 1] = it.unique end
         end
-
-        if #uniques > 0 and R.Remove then
-            print("[PasteHouse] Storing", #uniques, "existing pieces...")
+        if #uniques > 0 then
+            print("[Paste] Storing", #uniques, "existing pieces")
             pcall(function()
                 R.Remove:FireServer(true, uniques, "store")
             end)
-            task.wait(2) -- give server time
+            task.wait(2.5)
         end
     end
 
-    -- Buy + place in small chunks
-    local chunkSize = 25
-    local placed = 0
-    local failed = 0
+    -- Apply textures
+    if layout.textures and R.BuyTexture then
+        print("[Paste] Applying textures...")
+        for room, t in pairs(layout.textures) do
+            if type(t) == "table" then
+                if t.floors then
+                    pcall(function() R.BuyTexture:FireServer(room, "floors", t.floors) end)
+                    task.wait(0.15)
+                end
+                if t.walls then
+                    pcall(function() R.BuyTexture:FireServer(room, "walls", t.walls) end)
+                    task.wait(0.15)
+                end
+            end
+        end
+    end
+
+    -- Buy + place
+    local chunkSize = 20
+    local placed, failed = 0, 0
     local failReasons = {}
 
     for i = 1, #layout.items, chunkSize do
         local requests = {}
-        local batchSize = 0
 
         for j = i, math.min(i + chunkSize - 1, #layout.items) do
             local it = layout.items[j]
             if it and it.id and typeof(it.cframe) == "CFrame" then
                 requests[#requests + 1] = makeBuyRequest(it)
-                batchSize = batchSize + 1
             else
-                failed = failed + 1
+                failed += 1
             end
         end
 
@@ -177,50 +176,43 @@ function PasteHouse.paste(layout, options)
 
             if ok and type(res) == "table" then
                 local results = res.results or res
-
                 if type(results) == "table" then
                     for _, r in ipairs(results) do
-                        if type(r) == "table" then
-                            local status = r.status
-                            if (status == nil or status == "SUCCESS") and r.unique then
-                                placed = placed + 1
-                            else
-                                failed = failed + 1
-                                local reason = tostring(status or "UNKNOWN")
-                                failReasons[reason] = (failReasons[reason] or 0) + 1
-                            end
+                        if type(r) == "table" and (r.status == nil or r.status == "SUCCESS") and r.unique then
+                            placed += 1
                         else
-                            failed = failed + 1
+                            failed += 1
+                            local reason = tostring((type(r) == "table" and r.status) or "UNKNOWN")
+                            failReasons[reason] = (failReasons[reason] or 0) + 1
                         end
                     end
                 else
-                    failed = failed + batchSize
-                    failReasons["NO_RESULTS"] = (failReasons["NO_RESULTS"] or 0) + batchSize
+                    failed += #requests
+                    failReasons["BAD_REPLY"] = (failReasons["BAD_REPLY"] or 0) + #requests
                 end
             else
-                failed = failed + batchSize
-                failReasons["REQUEST_FAILED"] = (failReasons["REQUEST_FAILED"] or 0) + batchSize
-                print("[PasteHouse] Buy request failed:", res)
+                failed += #requests
+                failReasons["CALL_FAILED"] = (failReasons["CALL_FAILED"] or 0) + #requests
+                print("[Paste] Buy failed:", res)
             end
         end
 
-        task.wait(0.4)
+        task.wait(0.45)
     end
 
-    -- Build result message
-    local msg = string.format("Placed %d pieces", placed)
+    local msg = string.format("Placed %d / %d pieces", placed, #layout.items)
     if failed > 0 then
-        msg = msg .. string.format(" · %d failed", failed)
-        local reasons = {}
+        msg ..= " · " .. failed .. " failed"
+        local parts = {}
         for reason, count in pairs(failReasons) do
-            reasons[#reasons + 1] = count .. "x " .. reason
+            parts[#parts + 1] = count .. "x " .. reason
         end
-        if #reasons > 0 then
-            msg = msg .. " (" .. table.concat(reasons, ", ") .. ")"
+        if #parts > 0 then
+            msg ..= " (" .. table.concat(parts, ", ") .. ")"
         end
     end
 
-    print("[PasteHouse] Finished:", msg)
+    print("[Paste] Done:", msg)
     return placed > 0, msg
 end
 
