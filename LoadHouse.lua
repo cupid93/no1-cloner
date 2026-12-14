@@ -1,24 +1,20 @@
 --[[
-    LoadHouse.lua
-    Standalone module – loads an Adopt Me house layout from workspace/HouseCloner/houses/
+    LoadHouse.lua (Fixed)
 ]]
 
 local HttpService = game:GetService("HttpService")
 
 local LoadHouse = {}
 
--- ========== Helpers ==========
 local function tToCF(t)
     if typeof(t) == "CFrame" then return t end
     if typeof(t) == "Vector3" then return CFrame.new(t) end
     if type(t) == "table" then
-        if #t >= 12 then return CFrame.new(table.unpack(t, 1, 12)) end
-        if #t == 6 then return CFrame.new(table.unpack(t, 1, 6)) end
-        if #t == 3 then return CFrame.new(t[1], t[2], t[3]) end
-        local x = t.x or t.X
-        local y = t.y or t.Y
-        local z = t.z or t.Z
-        if x and y and z then return CFrame.new(x, y, z) end
+        if #t >= 12 then
+            return CFrame.new(table.unpack(t, 1, 12))
+        elseif #t >= 3 then
+            return CFrame.new(t[1], t[2], t[3])
+        end
     end
     return nil
 end
@@ -48,7 +44,6 @@ local function normalizeColors(c)
     return any and out or nil
 end
 
--- ========== Core ==========
 function LoadHouse.decode(str)
     if type(str) ~= "string" or str == "" then
         return nil, "empty content"
@@ -63,7 +58,7 @@ function LoadHouse.decode(str)
 
     local list = root.items
     if type(list) ~= "table" then
-        return nil, "no items found"
+        return nil, "no items array"
     end
 
     local items = {}
@@ -84,7 +79,7 @@ function LoadHouse.decode(str)
     end
 
     if #items == 0 then
-        return nil, "no valid pieces"
+        return nil, "no valid pieces found"
     end
 
     return {
@@ -102,7 +97,7 @@ function LoadHouse.path(name)
 end
 
 function LoadHouse.load(name)
-    if not readfile or not isfile then
+    if not (readfile and isfile) then
         return nil, "Executor missing file API"
     end
 
@@ -124,17 +119,13 @@ function LoadHouse.load(name)
 end
 
 function LoadHouse.list()
-    if not listfiles or not isfolder then
-        return {}
-    end
+    if not (listfiles and isfolder) then return {} end
+    if not isfolder("HouseCloner/houses") then return {} end
 
-    if not isfolder("HouseCloner/houses") then
-        return {}
-    end
+    local ok, files = pcall(listfiles, "HouseCloner/houses")
+    if not ok then return {} end
 
-    local files = listfiles("HouseCloner/houses")
     local names = {}
-
     for _, file in ipairs(files) do
         local name = tostring(file):match("([^/\\]+)%.[jJ][sS][oO][nN]$")
         if name then
@@ -142,18 +133,14 @@ function LoadHouse.list()
         end
     end
 
-    table.sort(names, function(a, b)
-        return a:lower() < b:lower()
-    end)
+    table.sort(names, function(a, b) return a:lower() < b:lower() end)
     return names
 end
 
 function LoadHouse.delete(name)
-    if not delfile then
-        return false, "No delete support"
-    end
+    if not delfile then return false, "No delete support" end
     local path = LoadHouse.path(name)
-    if isfile and isfile(path) then
+    if isfile(path) then
         return pcall(delfile, path)
     end
     return false, "File not found"
