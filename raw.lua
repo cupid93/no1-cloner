@@ -6,7 +6,7 @@
 ]]
 
 -- Auto-load after teleport / serverhop
-local SCRIPT_URL = "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/loader.lua" -- change to your main script raw URL if different
+local SCRIPT_URL = "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/raw.lua" -- change to your main script raw URL if different
 
 local queue = queue_on_teleport or syn and syn.queue_on_teleport or queueonteleport
 if queue then
