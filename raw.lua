@@ -1,33 +1,36 @@
 --[[
     House Cloner
-    UI: Visual Command UI Library v2 - cupid edition
+    UI: Visual Command UI Library v3
     Prefix: ;
     Auto-loads after serverhop
 ]]
 
 -- Auto-load after teleport / serverhop
-local SCRIPT_URL = "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/raw.lua" -- change to your main script raw URL if different
+local SCRIPT_URL = "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/raw.lua"
 
-local queue = queue_on_teleport or syn and syn.queue_on_teleport or queueonteleport
+local queue = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
 if queue then
     queue([[
         loadstring(game:HttpGet("]] .. SCRIPT_URL .. [["))()
     ]])
 end
 
--- Load the Visual Command UI Library (v2)
-local Library = loadstring(game:HttpGet('https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/library.lua', true))()
+-- Load UI library (upload the v3 file you sent as library.lua on GitHub)
+local Library = loadstring(game:HttpGet(
+    "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/library.lua",
+    true
+))()
 
 local Window = Library:CreateWindow({
-    Name = 'House Cloner',
-    IntroText = 'House Cloner',
-    IntroIcon = 'rbxassetid://10618644218',
+    Name = "House Cloner",
+    IntroText = "House Cloner",
+    IntroIcon = "rbxassetid://10618644218",
     IntroBlur = true,
     IntroBlurIntensity = 12,
-    Theme = Library.Themes.midnight,
-    Position = 'bottom',
+    Theme = "midnight",
+    Position = "center",
     Draggable = true,
-    Prefix = ';'
+    Prefix = ";"
 })
 
 -------------------------------------------------
@@ -56,7 +59,7 @@ local State = {
 }
 
 local function notify(title, text, kind)
-    Window:CreateNotification(title, text, 5, kind or 'info')
+    Window:CreateNotification(title, text, 5, kind or "info")
     print("[House Cloner]", title, "-", text)
 end
 
@@ -65,7 +68,7 @@ end
 -------------------------------------------------
 
 -- ;clone
-Window:AddCommand('clone', {}, 'Clone the house you are standing in', function(Arguments, Speaker)
+Window:AddCommand("clone", {}, "Clone the house you are standing in", function(Arguments, Speaker)
     local hi = ClientData.get("house_interior")
 
     if not (hi and hi.house_id and hi.player) then
@@ -118,7 +121,7 @@ Window:AddCommand('clone', {}, 'Clone the house you are standing in', function(A
 end)
 
 -- ;save [name]
-Window:AddCommand('save', {'Name'}, 'Save the currently cloned/loaded house', function(Arguments, Speaker)
+Window:AddCommand("save", {"Name"}, "Save the currently cloned/loaded house", function(Arguments, Speaker)
     if not State.layout then
         return notify("Error", "Clone a house first (;clone)", "error")
     end
@@ -134,7 +137,7 @@ Window:AddCommand('save', {'Name'}, 'Save the currently cloned/loaded house', fu
 end)
 
 -- ;list
-Window:AddCommand('list', {}, 'Show all saved houses', function(Arguments, Speaker)
+Window:AddCommand("list", {}, "Show all saved houses", function(Arguments, Speaker)
     local list = LoadHouse.list()
 
     if #list == 0 then
@@ -150,7 +153,7 @@ Window:AddCommand('list', {}, 'Show all saved houses', function(Arguments, Speak
 end)
 
 -- ;load [name]
-Window:AddCommand('load', {'Name'}, 'Load a saved house by name', function(Arguments, Speaker)
+Window:AddCommand("load", {"Name"}, "Load a saved house by name", function(Arguments, Speaker)
     local name = Arguments[1]
     if not name or name == "" then
         return notify("Error", "Usage: ;load housename", "error")
@@ -166,7 +169,7 @@ Window:AddCommand('load', {'Name'}, 'Load a saved house by name', function(Argum
 end)
 
 -- ;delete [name]
-Window:AddCommand('delete', {'Name'}, 'Delete a saved house', function(Arguments, Speaker)
+Window:AddCommand("delete", {"Name"}, "Delete a saved house", function(Arguments, Speaker)
     local name = Arguments[1]
     if not name or name == "" then
         return notify("Error", "Usage: ;delete housename", "error")
@@ -181,7 +184,7 @@ Window:AddCommand('delete', {'Name'}, 'Delete a saved house', function(Arguments
 end)
 
 -- ;paste
-Window:AddCommand('paste', {}, 'Paste the loaded house into your current house', function(Arguments, Speaker)
+Window:AddCommand("paste", {}, "Paste the loaded house into your current house", function(Arguments, Speaker)
     if not State.layout then
         return notify("Error", "Clone or load a house first", "error")
     end
@@ -202,7 +205,7 @@ Window:AddCommand('paste', {}, 'Paste the loaded house into your current house',
 end)
 
 -- ;serverhop
-Window:AddCommand('serverhop', {}, 'Rejoin the game (hop to another server)', function(Arguments, Speaker)
+Window:AddCommand("serverhop", {}, "Rejoin the game (hop to another server)", function(Arguments, Speaker)
     notify("Serverhop", "Rejoining...", "info")
 
     task.spawn(function()
@@ -217,7 +220,7 @@ Window:AddCommand('serverhop', {}, 'Rejoin the game (hop to another server)', fu
 end)
 
 -- ;status
-Window:AddCommand('status', {}, 'Show currently loaded house', function(Arguments, Speaker)
+Window:AddCommand("status", {}, "Show currently loaded house", function(Arguments, Speaker)
     if State.layout then
         notify("Status", State.layout.name .. " | " .. #State.layout.items .. " pieces", "info")
     else
@@ -226,7 +229,7 @@ Window:AddCommand('status', {}, 'Show currently loaded house', function(Argument
 end)
 
 -- ;help
-Window:AddCommand('help', {}, 'Show all House Cloner commands', function(Arguments, Speaker)
+Window:AddCommand("help", {}, "Show all House Cloner commands", function(Arguments, Speaker)
     notify("Commands", "Check F9 console for full list", "info")
     print([[
 ========== House Cloner Commands ==========
