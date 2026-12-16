@@ -8,6 +8,10 @@
         Window:ChangeTheme(NameOrTable)   Window:AddTheme(Name, Table)   Window:GetThemes(NamesOnly)
         Window:ChangePrefix(Key)
         Window:Open() / :Close() / :Toggle() / :Destroy() / :RemoveCommand(Name)
+        Window:CreateTab(Name)  -> Tab   adds your own sidebar tab
+            Tab:AddRow(Title, Description, Callback)  Tab:AddLabel(Text)  Tab:Clear()
+            Tab:SetInfo(Text)  Tab:SetEmptyText(Text)  Tab:Show()
+        Window:ShowTab(Name)    opens the menu and switches to that tab
 
     Layout:
         header  : logo + title | search bar | move handle | close
@@ -1822,6 +1826,174 @@ function Library:CreateWindow(Properties)
 
     function WindowFunctions:CreateNotification(NotifTitle, Text, Duration, Kind)
         Notify(NotifTitle, Text, Duration, Kind)
+    end
+
+    function WindowFunctions:ShowTab(TabName)
+        TabName = tostring(TabName)
+
+        if not Tabs[TabName] then
+            return
+        end
+
+        Open()
+        SelectTab(TabName)
+    end
+
+    -- Creates a sidebar tab with its own list panel. Returns an object with
+    -- :AddRow(Title, Description, Callback) :AddLabel(Text) :Clear() :SetInfo(Text) :SetEmptyText(Text) :Show()
+    function WindowFunctions:CreateTab(TabName)
+        TabName = tostring(TabName)
+
+        if Tabs[TabName] and Tabs[TabName].Api then
+            return Tabs[TabName].Api
+        end
+
+        local Count = 0
+
+        for _ in next, Tabs do
+            Count += 1
+        end
+
+        local Page = CreatePage(TabName)
+        local _, Body, Info = CreatePanel(Page, TabName)
+        local Scroller = CreateScroller(Body)
+
+        local Empty = Create('TextLabel', {
+            Name = 'Empty',
+            Parent = Scroller,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(1, 0, 0, 60),
+            Font = Enum.Font.Gotham,
+            Text = 'Nothing here yet',
+            TextSize = 13
+        })
+
+        Bind(Empty, 'TextColor3', 'SecondaryTextColor')
+
+        local Api = { Name = TabName }
+        local Items = {}
+        local Order = 0
+
+        function Api:Clear()
+            for _, Item in next, Items do
+                Item:Destroy()
+            end
+
+            table.clear(Items)
+
+            Order = 0
+            Info.Text = ''
+            Empty.Visible = true
+        end
+
+        function Api:SetInfo(Text)
+            Info.Text = tostring(Text or '')
+        end
+
+        function Api:SetEmptyText(Text)
+            Empty.Text = tostring(Text or '')
+        end
+
+        function Api:AddRow(RowTitle, RowDescription, RowCallback)
+            Order += 1
+            Empty.Visible = false
+
+            local HasDescription = RowDescription ~= nil and tostring(RowDescription) ~= ''
+
+            local Row = Create('Frame', {
+                Name = 'Row' .. Order,
+                Parent = Scroller,
+                BorderSizePixel = 0,
+                BackgroundTransparency = 1,
+                LayoutOrder = Order,
+                Size = UDim2.new(1, 0, 0, HasDescription and ROW_H or 32)
+            }, {
+                Create('UICorner', { CornerRadius = UDim.new(0, 3) })
+            })
+
+            Bind(Row, 'BackgroundColor3', 'BorderColor')
+
+            local RowLabel = Create('TextLabel', {
+                Name = 'Title',
+                Parent = Row,
+                BackgroundTransparency = 1,
+                Position = UDim2.fromOffset(14, HasDescription and 6 or 0),
+                Size = UDim2.new(1, -24, 0, HasDescription and 18 or 32),
+                Font = Enum.Font.GothamMedium,
+                Text = tostring(RowTitle or ''),
+                TextSize = 14,
+                TextTruncate = Enum.TextTruncate.AtEnd,
+                TextXAlignment = Enum.TextXAlignment.Left
+            })
+
+            Bind(RowLabel, 'TextColor3', 'PrimaryTextColor')
+
+            if HasDescription then
+                local DescLabel = Create('TextLabel', {
+                    Name = 'Description',
+                    Parent = Row,
+                    BackgroundTransparency = 1,
+                    Position = UDim2.fromOffset(14, 25),
+                    Size = UDim2.new(1, -24, 0, 14),
+                    Font = Enum.Font.Gotham,
+                    Text = tostring(RowDescription),
+                    TextSize = 12,
+                    TextTruncate = Enum.TextTruncate.AtEnd,
+                    TextXAlignment = Enum.TextXAlignment.Left
+                })
+
+                Bind(DescLabel, 'TextColor3', 'SecondaryTextColor')
+            end
+
+            if RowCallback then
+                local Button = Create('TextButton', {
+                    Name = 'Button',
+                    Parent = Row,
+                    BackgroundTransparency = 1,
+                    Text = '',
+                    Size = UDim2.fromScale(1, 1),
+                    ZIndex = 5
+                })
+
+                Button.MouseEnter:Connect(function()
+                    Utility:Tween(Row, { BackgroundTransparency = 0.5 }, 0.12)
+                end)
+
+                Button.MouseLeave:Connect(function()
+                    Utility:Tween(Row, { BackgroundTransparency = 1 }, 0.12)
+                end)
+
+                Button.MouseButton1Click:Connect(function()
+                    task.spawn(function()
+                        local Success, Result = pcall(RowCallback)
+
+                        if not Success then
+                            Notify('Error', tostring(Result), 5, 'error')
+                        end
+                    end)
+                end)
+            end
+
+            table.insert(Items, Row)
+
+            return Row
+        end
+
+        function Api:AddLabel(Text)
+            return Api:AddRow(Text)
+        end
+
+        function Api:Show()
+            WindowFunctions:ShowTab(TabName)
+        end
+
+        CreateTab(TabName, Page, Count + 1)
+
+        Tabs[TabName].Api = Api
+
+        StyleTabs(true)
+
+        return Api
     end
 
     function WindowFunctions:RemoveCommand(CommandName)
