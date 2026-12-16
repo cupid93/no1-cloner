@@ -1460,7 +1460,7 @@ function Library:CreateWindow(Properties)
         Refresh()
     end)
 
-    CreateCheckbox(InterfaceBody, 'Close menu after running a command', false, 2, function(State)
+    CreateCheckbox(InterfaceBody, 'Close menu after command ran', false, 2, function(State)
         Options.CloseOnRun = State
     end)
 
