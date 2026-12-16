@@ -17,7 +17,7 @@ end
 
 -- Load UI library (upload the NEW library.lua to GitHub: it has tabs, configs and the font picker)
 local Library = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/testlibrary.lua",
+    "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/testlib.lua",
     true
 ))()
 
