@@ -923,7 +923,7 @@ function Library:CreateWindow(Properties)
     local Rebinding = false
     local CurrentTab = 'Commands'
     local Tabs = {}
-    local Options = { SearchDescriptions = true, CloseOnRun = true }
+    local Options = { SearchDescriptions = true, CloseOnRun = false }
     local PrefixButtonLabel
 
     -- // Notifications
@@ -1456,7 +1456,7 @@ function Library:CreateWindow(Properties)
         Refresh()
     end)
 
-    CreateCheckbox(InterfaceBody, 'Close menu after running a command', true, 2, function(State)
+    CreateCheckbox(InterfaceBody, 'Close menu after running a command', false, 2, function(State)
         Options.CloseOnRun = State
     end)
 
