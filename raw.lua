@@ -22,9 +22,9 @@ local Library = loadstring(game:HttpGet(
 ))()
 
 local Window = Library:CreateWindow({
-    Name = "House Cloner",
-    IntroText = "House Cloner",
-    IntroIcon = "rbxassetid://10618644218",
+    Name = "no1",
+    IntroText = "no1 - Command Cloner",
+    IntroIcon = "rbxassetid://92089101003150",
     IntroBlur = true,
     IntroBlurIntensity = 12,
     Theme = "midnight",
