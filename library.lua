@@ -1,17 +1,20 @@
 --[[
-    Visual Command UI Library  |  v2  (modern rewrite)
+    Visual Command UI Library  |  v3  (flat "cyber" menu style)
 
-    Same public API as v1:
+    Same public API as v1 / v2:
         Library:CreateWindow({ Name, IntroText, IntroIcon, IntroBlur, IntroBlurIntensity, Theme, Position, Draggable, Prefix })
         Window:AddCommand(Name, {Arguments}, Description, Callback(Args, Player))
         Window:CreateNotification(Title, Text, Duration [, Kind])   -- Kind: 'info' | 'success' | 'warn' | 'error'
         Window:ChangeTheme(NameOrTable)   Window:AddTheme(Name, Table)   Window:GetThemes(NamesOnly)
         Window:ChangePrefix(Key)
-
-    New in v2:
         Window:Open() / :Close() / :Toggle() / :Destroy() / :RemoveCommand(Name)
-        Fuzzy search, arrow-key navigation, TAB autocomplete, ESC to close, click-to-run
-        Toast notifications with progress bar, animated gradient border, soft shadows
+
+    Layout:
+        header  : logo + title | search bar | move handle | close
+        sidebar : Commands / Themes / Settings
+        content : bordered panels
+    The search bar in the header filters commands. UP/DOWN to move, ENTER to run, TAB to complete, ESC to close.
+    A Border colour is derived automatically; add `BorderColor` to a custom theme to override it.
 ]]
 
 -- // Services
@@ -20,17 +23,16 @@ local TweenService = game:GetService('TweenService')
 local UserInputService = game:GetService('UserInputService')
 local TextService = game:GetService('TextService')
 local Players = game:GetService('Players')
-local RunService = game:GetService('RunService')
+local Workspace = game:GetService('Workspace')
 local Lighting = game:GetService('Lighting')
 
 -- // Constants
 local UI_NAME = 'Visual Command UI Library | .gg/puxxCphTnK'
 
-local WIDTH = 560
-local PILL_W, PILL_H = 220, 36
+local W, H = 720, 460
+local HEADER_H, SIDEBAR_W, STATUS_H = 48, 190, 24
 local MARGIN = 24
-local INPUT_H, DIV_H, FOOT_H = 54, 1, 30
-local ROW_H, ROW_PAD, MAX_ROWS = 46, 2, 7
+local ROW_H, ROW_PAD = 44, 2
 
 -- // State
 local Library = {}
@@ -38,151 +40,6 @@ local Utility = {}
 local Commands = {}
 local Connections = {}
 local Bindings = {}
-
--- // Themes (old keys kept, so custom themes from v1 still work)
-Library.Themes = {
-    ['dark'] = {
-        BackgroundColor = Color3.fromRGB(17, 17, 21),
-        SecondaryColor = Color3.fromRGB(30, 30, 37),
-        AccentColor = Color3.fromRGB(99, 102, 241),
-        PrimaryTextColor = Color3.fromRGB(240, 240, 245),
-        SecondaryTextColor = Color3.fromRGB(135, 135, 150)
-    },
-    ['light'] = {
-        BackgroundColor = Color3.fromRGB(250, 250, 252),
-        SecondaryColor = Color3.fromRGB(231, 232, 238),
-        AccentColor = Color3.fromRGB(79, 70, 229),
-        PrimaryTextColor = Color3.fromRGB(20, 20, 28),
-        SecondaryTextColor = Color3.fromRGB(100, 100, 115)
-    },
-    ['midnight'] = {
-        BackgroundColor = Color3.fromRGB(10, 10, 16),
-        SecondaryColor = Color3.fromRGB(22, 22, 34),
-        AccentColor = Color3.fromRGB(139, 92, 246),
-        PrimaryTextColor = Color3.fromRGB(245, 243, 255),
-        SecondaryTextColor = Color3.fromRGB(128, 124, 160)
-    },
-    ['ocean'] = {
-        BackgroundColor = Color3.fromRGB(12, 18, 26),
-        SecondaryColor = Color3.fromRGB(22, 34, 48),
-        AccentColor = Color3.fromRGB(56, 189, 248),
-        PrimaryTextColor = Color3.fromRGB(235, 245, 255),
-        SecondaryTextColor = Color3.fromRGB(120, 145, 170)
-    },
-    ['emerald'] = {
-        BackgroundColor = Color3.fromRGB(11, 18, 16),
-        SecondaryColor = Color3.fromRGB(22, 36, 31),
-        AccentColor = Color3.fromRGB(52, 211, 153),
-        PrimaryTextColor = Color3.fromRGB(236, 253, 245),
-        SecondaryTextColor = Color3.fromRGB(120, 155, 140)
-    },
-    ['rose'] = {
-        BackgroundColor = Color3.fromRGB(20, 14, 17),
-        SecondaryColor = Color3.fromRGB(38, 25, 31),
-        AccentColor = Color3.fromRGB(251, 85, 135),
-        PrimaryTextColor = Color3.fromRGB(255, 240, 244),
-        SecondaryTextColor = Color3.fromRGB(165, 125, 138)
-    },
-    ['discord'] = {
-        BackgroundColor = Color3.fromRGB(54, 57, 63),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(150, 152, 160),
-        AccentColor = Color3.fromRGB(88, 101, 242),
-        SecondaryColor = Color3.fromRGB(47, 49, 54)
-    },
-    ['redandblack'] = {
-        BackgroundColor = Color3.fromRGB(0, 0, 0),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(135, 135, 135),
-        AccentColor = Color3.fromRGB(255, 0, 0),
-        SecondaryColor = Color3.fromRGB(30, 30, 30)
-    },
-    ['nordicdark'] = {
-        BackgroundColor = Color3.fromRGB(25, 30, 35),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(135, 135, 135),
-        AccentColor = Color3.fromRGB(94, 129, 172),
-        SecondaryColor = Color3.fromRGB(50, 55, 60)
-    },
-    ['nordiclight'] = {
-        BackgroundColor = Color3.fromRGB(67, 75, 94),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(170, 175, 190),
-        AccentColor = Color3.fromRGB(136, 192, 208),
-        SecondaryColor = Color3.fromRGB(82, 87, 106)
-    },
-    ['purple'] = {
-        BackgroundColor = Color3.fromRGB(30, 30, 45),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(135, 135, 160),
-        AccentColor = Color3.fromRGB(150, 110, 255),
-        SecondaryColor = Color3.fromRGB(60, 60, 80)
-    },
-    ['sentinel'] = {
-        BackgroundColor = Color3.fromRGB(30, 30, 30),
-        PrimaryTextColor = Color3.fromRGB(130, 190, 130),
-        SecondaryTextColor = Color3.fromRGB(230, 35, 70),
-        AccentColor = Color3.fromRGB(130, 190, 130),
-        SecondaryColor = Color3.fromRGB(35, 35, 35)
-    },
-    ['synapsex'] = {
-        BackgroundColor = Color3.fromRGB(50, 50, 50),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(125, 125, 125),
-        AccentColor = Color3.fromRGB(110, 110, 110),
-        SecondaryColor = Color3.fromRGB(65, 65, 65)
-    },
-    ['krnl'] = {
-        BackgroundColor = Color3.fromRGB(40, 40, 40),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(125, 125, 125),
-        AccentColor = Color3.fromRGB(255, 120, 60),
-        SecondaryColor = Color3.fromRGB(55, 55, 55)
-    },
-    ['scriptware'] = {
-        BackgroundColor = Color3.fromRGB(30, 30, 30),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(140, 140, 140),
-        AccentColor = Color3.fromRGB(0, 125, 255),
-        SecondaryColor = Color3.fromRGB(45, 45, 45)
-    },
-    ['kiriot'] = {
-        BackgroundColor = Color3.fromRGB(35, 35, 35),
-        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
-        SecondaryTextColor = Color3.fromRGB(135, 135, 135),
-        AccentColor = Color3.fromRGB(255, 170, 60),
-        SecondaryColor = Color3.fromRGB(50, 50, 50)
-    }
-}
-
-Library.Status = {
-    success = Color3.fromRGB(74, 222, 128),
-    warn = Color3.fromRGB(251, 191, 36),
-    error = Color3.fromRGB(248, 83, 94)
-}
-
-local ThemeKeys = { 'BackgroundColor', 'SecondaryColor', 'AccentColor', 'PrimaryTextColor', 'SecondaryTextColor' }
-
-local function ResolveTheme(Theme)
-    if type(Theme) == 'string' then
-        Theme = Library.Themes[Theme:lower()]
-    end
-
-    if type(Theme) ~= 'table' then
-        Theme = Library.Themes.dark
-    end
-
-    local Resolved = {}
-
-    for _, Key in next, ThemeKeys do
-        Resolved[Key] = Theme[Key] or Library.Themes.dark[Key]
-    end
-
-    return Resolved
-end
-
-Library.Theme = ResolveTheme('dark')
-Library.Prefix = nil
 
 -- // Utility Functions
 do
@@ -199,7 +56,7 @@ do
     end
 
     function Utility:Tween(Object, Properties, Duration, Style, Direction)
-        local Info = TweenInfo.new(Duration or 0.25, Style or Enum.EasingStyle.Quint, Direction or Enum.EasingDirection.Out)
+        local Info = TweenInfo.new(Duration or 0.2, Style or Enum.EasingStyle.Quint, Direction or Enum.EasingDirection.Out)
         local Tween = TweenService:Create(Object, Info, Properties)
 
         Tween:Play()
@@ -237,15 +94,15 @@ do
     end
 
     function Utility:Lighten(Color, Amount)
-        local H, S, V = Color:ToHSV()
+        local Hue, Sat, Val = Color:ToHSV()
 
-        return Color3.fromHSV(H, S, math.clamp(V + (Amount or 0.1), 0, 1))
+        return Color3.fromHSV(Hue, Sat, math.clamp(Val + (Amount or 0.1), 0, 1))
     end
 
     function Utility:Darken(Color, Amount)
-        local H, S, V = Color:ToHSV()
+        local Hue, Sat, Val = Color:ToHSV()
 
-        return Color3.fromHSV(H, S, math.clamp(V - (Amount or 0.25), 0, 1))
+        return Color3.fromHSV(Hue, Sat, math.clamp(Val - (Amount or 0.25), 0, 1))
     end
 
     function Utility:StringToKeyCode(String)
@@ -290,7 +147,7 @@ do
         return KeyCode.Name
     end
 
-    -- Case-insensitive property lookup (Name / name / NAME all work)
+    -- Case-insensitive lookup (Name / name / NAME all work)
     function Utility:GetProperty(Properties, Name)
         Name = Name:lower()
 
@@ -337,17 +194,11 @@ do
             for _, UI in next, Parent:GetChildren() do
                 if UI.Name == UI_NAME then
                     local Root = UI:FindFirstChild('Root')
+                    local Main = Root and Root:FindFirstChild('Main')
 
-                    if Root and not Instant then
-                        Utility:Tween(Root, { Size = UDim2.fromOffset(Root.AbsoluteSize.X, 0) }, 0.25)
-
-                        local Shadow = Root:FindFirstChild('Shadow')
-
-                        if Shadow then
-                            Utility:Tween(Shadow, { ImageTransparency = 1 }, 0.25)
-                        end
-
-                        task.wait(0.28)
+                    if Main and Root.Visible and not Instant then
+                        Utility:Tween(Main, { GroupTransparency = 1 }, 0.2)
+                        task.wait(0.22)
                     end
 
                     UI:Destroy()
@@ -363,17 +214,169 @@ do
     end
 end
 
--- // Theme binding (replaces the old polling loops)
+-- // Themes
+Library.Themes = {
+    ['dark'] = {
+        BackgroundColor = Color3.fromRGB(13, 13, 17),
+        SecondaryColor = Color3.fromRGB(20, 20, 26),
+        AccentColor = Color3.fromRGB(162, 114, 255),
+        PrimaryTextColor = Color3.fromRGB(215, 215, 225),
+        SecondaryTextColor = Color3.fromRGB(122, 122, 138)
+    },
+    ['light'] = {
+        BackgroundColor = Color3.fromRGB(244, 244, 247),
+        SecondaryColor = Color3.fromRGB(255, 255, 255),
+        AccentColor = Color3.fromRGB(110, 70, 230),
+        PrimaryTextColor = Color3.fromRGB(25, 25, 32),
+        SecondaryTextColor = Color3.fromRGB(110, 110, 125)
+    },
+    ['midnight'] = {
+        BackgroundColor = Color3.fromRGB(8, 8, 14),
+        SecondaryColor = Color3.fromRGB(16, 16, 26),
+        AccentColor = Color3.fromRGB(139, 92, 246),
+        PrimaryTextColor = Color3.fromRGB(235, 233, 250),
+        SecondaryTextColor = Color3.fromRGB(120, 116, 155)
+    },
+    ['ocean'] = {
+        BackgroundColor = Color3.fromRGB(10, 15, 22),
+        SecondaryColor = Color3.fromRGB(17, 26, 38),
+        AccentColor = Color3.fromRGB(56, 189, 248),
+        PrimaryTextColor = Color3.fromRGB(225, 238, 250),
+        SecondaryTextColor = Color3.fromRGB(115, 140, 165)
+    },
+    ['emerald'] = {
+        BackgroundColor = Color3.fromRGB(9, 15, 13),
+        SecondaryColor = Color3.fromRGB(16, 26, 23),
+        AccentColor = Color3.fromRGB(52, 211, 153),
+        PrimaryTextColor = Color3.fromRGB(225, 245, 236),
+        SecondaryTextColor = Color3.fromRGB(110, 145, 130)
+    },
+    ['rose'] = {
+        BackgroundColor = Color3.fromRGB(16, 11, 13),
+        SecondaryColor = Color3.fromRGB(26, 18, 22),
+        AccentColor = Color3.fromRGB(251, 85, 135),
+        PrimaryTextColor = Color3.fromRGB(250, 232, 238),
+        SecondaryTextColor = Color3.fromRGB(160, 120, 132)
+    },
+    ['discord'] = {
+        BackgroundColor = Color3.fromRGB(54, 57, 63),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(150, 152, 160),
+        AccentColor = Color3.fromRGB(88, 101, 242),
+        SecondaryColor = Color3.fromRGB(47, 49, 54)
+    },
+    ['redandblack'] = {
+        BackgroundColor = Color3.fromRGB(0, 0, 0),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(135, 135, 135),
+        AccentColor = Color3.fromRGB(255, 0, 0),
+        SecondaryColor = Color3.fromRGB(18, 18, 18)
+    },
+    ['nordicdark'] = {
+        BackgroundColor = Color3.fromRGB(25, 30, 35),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(135, 135, 135),
+        AccentColor = Color3.fromRGB(94, 129, 172),
+        SecondaryColor = Color3.fromRGB(34, 40, 46)
+    },
+    ['nordiclight'] = {
+        BackgroundColor = Color3.fromRGB(67, 75, 94),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(170, 175, 190),
+        AccentColor = Color3.fromRGB(136, 192, 208),
+        SecondaryColor = Color3.fromRGB(76, 86, 106)
+    },
+    ['purple'] = {
+        BackgroundColor = Color3.fromRGB(26, 26, 40),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(135, 135, 160),
+        AccentColor = Color3.fromRGB(150, 110, 255),
+        SecondaryColor = Color3.fromRGB(36, 36, 54)
+    },
+    ['sentinel'] = {
+        BackgroundColor = Color3.fromRGB(30, 30, 30),
+        PrimaryTextColor = Color3.fromRGB(130, 190, 130),
+        SecondaryTextColor = Color3.fromRGB(230, 35, 70),
+        AccentColor = Color3.fromRGB(130, 190, 130),
+        SecondaryColor = Color3.fromRGB(38, 38, 38)
+    },
+    ['synapsex'] = {
+        BackgroundColor = Color3.fromRGB(40, 40, 40),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(125, 125, 125),
+        AccentColor = Color3.fromRGB(110, 110, 110),
+        SecondaryColor = Color3.fromRGB(52, 52, 52)
+    },
+    ['krnl'] = {
+        BackgroundColor = Color3.fromRGB(32, 32, 32),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(125, 125, 125),
+        AccentColor = Color3.fromRGB(255, 120, 60),
+        SecondaryColor = Color3.fromRGB(44, 44, 44)
+    },
+    ['scriptware'] = {
+        BackgroundColor = Color3.fromRGB(24, 24, 24),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(140, 140, 140),
+        AccentColor = Color3.fromRGB(0, 125, 255),
+        SecondaryColor = Color3.fromRGB(36, 36, 36)
+    },
+    ['kiriot'] = {
+        BackgroundColor = Color3.fromRGB(28, 28, 28),
+        PrimaryTextColor = Color3.fromRGB(255, 255, 255),
+        SecondaryTextColor = Color3.fromRGB(135, 135, 135),
+        AccentColor = Color3.fromRGB(255, 170, 60),
+        SecondaryColor = Color3.fromRGB(40, 40, 40)
+    }
+}
+
+Library.Status = {
+    success = Color3.fromRGB(74, 222, 128),
+    warn = Color3.fromRGB(251, 191, 36),
+    error = Color3.fromRGB(248, 83, 94)
+}
+
+local ThemeKeys = { 'BackgroundColor', 'SecondaryColor', 'AccentColor', 'PrimaryTextColor', 'SecondaryTextColor' }
+
+local function ResolveTheme(Theme)
+    if type(Theme) == 'string' then
+        Theme = Library.Themes[Theme:lower()]
+    end
+
+    if type(Theme) ~= 'table' then
+        Theme = Library.Themes.dark
+    end
+
+    local Resolved = {}
+
+    for _, Key in next, ThemeKeys do
+        Resolved[Key] = Theme[Key] or Library.Themes.dark[Key]
+    end
+
+    if Theme.BorderColor then
+        Resolved.BorderColor = Theme.BorderColor
+    else
+        local _, _, Value = Resolved.BackgroundColor:ToHSV()
+
+        if Value > 0.5 then
+            Resolved.BorderColor = Utility:Darken(Resolved.BackgroundColor, 0.1)
+        else
+            Resolved.BorderColor = Utility:Lighten(Resolved.SecondaryColor, 0.07)
+        end
+    end
+
+    return Resolved
+end
+
+Library.ThemeName = 'dark'
+Library.Theme = ResolveTheme('dark')
+Library.Prefix = nil
+
+-- // Theme binding
 local function Bind(Object, Property, Key)
     table.insert(Bindings, { Object, Property, Key })
 
     Object[Property] = Library.Theme[Key]
-end
-
-local function BindCallback(Object, Callback)
-    table.insert(Bindings, { Object, Callback })
-
-    Callback(Library.Theme)
 end
 
 local function ApplyTheme(Animate)
@@ -383,13 +386,11 @@ local function ApplyTheme(Animate)
 
         if not Object or not Object.Parent then
             table.remove(Bindings, Index)
-        elseif type(Binding[2]) == 'function' then
-            Binding[2](Library.Theme)
         else
             local Value = Library.Theme[Binding[3]]
 
             if Animate then
-                Utility:Tween(Object, { [Binding[2]] = Value }, 0.3)
+                Utility:Tween(Object, { [Binding[2]] = Value }, 0.25)
             else
                 Object[Binding[2]] = Value
             end
@@ -408,15 +409,24 @@ function Library:CreateWindow(Properties)
     local IntroBlur = Utility:GetProperty(Properties, 'IntroBlur') or false
     local IntroBlurIntensity = Utility:GetProperty(Properties, 'IntroBlurIntensity') or 15
     local Theme = Utility:GetProperty(Properties, 'Theme') or 'dark'
-    local Position = tostring(Utility:GetProperty(Properties, 'Position') or 'top'):lower():gsub('%s', '')
-    local Draggable = Utility:GetProperty(Properties, 'Draggable') or false
+    local Position = tostring(Utility:GetProperty(Properties, 'Position') or 'center'):lower():gsub('%s', '')
+    local Draggable = Utility:GetProperty(Properties, 'Draggable')
     local Prefix = Utility:StringToKeyCode(Utility:GetProperty(Properties, 'Prefix')) or Utility:StringToKeyCode(';')
+
+    if Draggable == nil then
+        Draggable = true
+    end
 
     -- // Library Properties
     Library.Prefix = Prefix
 
     if type(Theme) == 'table' then
         Library.Themes['custom'] = Theme
+        Library.ThemeName = 'custom'
+    elseif type(Theme) == 'string' and Library.Themes[Theme:lower()] then
+        Library.ThemeName = Theme:lower()
+    else
+        Library.ThemeName = 'dark'
     end
 
     Library.Theme = ResolveTheme(Theme)
@@ -427,6 +437,7 @@ function Library:CreateWindow(Properties)
 
     -- // Placement
     local Anchors = {
+        center = { Vector2.new(0.5, 0.5), UDim2.fromScale(0.5, 0.5) },
         top = { Vector2.new(0.5, 0), UDim2.new(0.5, 0, 0, MARGIN) },
         topleft = { Vector2.new(0, 0), UDim2.new(0, MARGIN, 0, MARGIN) },
         topright = { Vector2.new(1, 0), UDim2.new(1, -MARGIN, 0, MARGIN) },
@@ -435,11 +446,23 @@ function Library:CreateWindow(Properties)
         bottomright = { Vector2.new(1, 1), UDim2.new(1, -MARGIN, 1, -MARGIN) }
     }
 
-    local Anchor = Anchors[Position] or Anchors.top
-    local IsBottom = string.find(Position, 'bottom') ~= nil
+    local Anchor = Anchors[Position] or Anchors.center
+    local ToastsOnTop = string.find(Position, 'bottom') ~= nil
 
     local Create = function(...)
         return Utility:Create(...)
+    end
+
+    local function Stroke(Object, Key)
+        local Border = Create('UIStroke', {
+            Parent = Object,
+            Thickness = 1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        })
+
+        Bind(Border, 'Color', Key or 'BorderColor')
+
+        return Border
     end
 
     -- // Root GUI
@@ -456,259 +479,400 @@ function Library:CreateWindow(Properties)
         Name = 'Root',
         Parent = Container,
         BackgroundTransparency = 1,
+        Visible = false,
         AnchorPoint = Anchor[1],
         Position = Anchor[2],
-        Size = UDim2.fromOffset(0, 0)
+        Size = UDim2.fromOffset(W, H)
     })
 
-    local Shadow = Create('ImageLabel', {
-        Name = 'Shadow',
+    local ViewportSize = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(1920, 1080)
+
+    local RootScale = Create('UIScale', {
         Parent = Root,
-        BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(0.5, 0.5),
-        Position = UDim2.new(0.5, 0, 0.5, 8),
-        Size = UDim2.new(1, 64, 1, 64),
-        Image = 'rbxassetid://6014261993',
-        ImageColor3 = Color3.new(0, 0, 0),
-        ImageTransparency = 1,
-        ScaleType = Enum.ScaleType.Slice,
-        SliceCenter = Rect.new(49, 49, 450, 450)
+        Scale = math.min(1, (ViewportSize.X - 24) / W, (ViewportSize.Y - 24) / H)
     })
 
-    local Main = Create('Frame', {
+    local BaseScale = RootScale.Scale
+
+    local Main = Create('CanvasGroup', {
         Name = 'Main',
         Parent = Root,
         BorderSizePixel = 0,
-        BackgroundTransparency = 1,
-        ClipsDescendants = true,
-        Size = UDim2.fromScale(1, 1)
-    }, {
-        Create('UICorner', { CornerRadius = UDim.new(0, 12), Name = 'MainCorner' })
-    })
-
-    Bind(Main, 'BackgroundColor3', 'BackgroundColor')
-
-    local MainStroke = Create('UIStroke', {
-        Name = 'MainStroke',
-        Parent = Main,
-        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
-        Color = Color3.new(1, 1, 1),
-        Thickness = 1.5,
-        Transparency = 1
-    })
-
-    local StrokeGradient = Create('UIGradient', {
-        Parent = MainStroke,
-        Transparency = NumberSequence.new({
-            NumberSequenceKeypoint.new(0, 0.1),
-            NumberSequenceKeypoint.new(0.5, 0.88),
-            NumberSequenceKeypoint.new(1, 0.1)
-        })
-    })
-
-    BindCallback(StrokeGradient, function(ActiveTheme)
-        StrokeGradient.Color = ColorSequence.new(ActiveTheme.AccentColor)
-    end)
-
-    -- // Collapsed pill
-    local Pill = Create('CanvasGroup', {
-        Name = 'Pill',
-        Parent = Main,
-        BackgroundTransparency = 1,
         GroupTransparency = 1,
         Size = UDim2.fromScale(1, 1)
     }, {
-        Create('UICorner', { CornerRadius = UDim.new(0, 12) })
+        Create('UICorner', { CornerRadius = UDim.new(0, 4), Name = 'MainCorner' })
     })
 
-    local Dot = Create('Frame', {
-        Name = 'Dot',
-        Parent = Pill,
-        BorderSizePixel = 0,
-        AnchorPoint = Vector2.new(0, 0.5),
-        Position = UDim2.new(0, 14, 0.5, 0),
-        Size = UDim2.fromOffset(8, 8)
-    }, {
-        Create('UICorner', { CornerRadius = UDim.new(1, 0) })
-    })
+    Bind(Main, 'BackgroundColor3', 'BackgroundColor')
+    Stroke(Main)
 
-    Bind(Dot, 'BackgroundColor3', 'AccentColor')
-
-    local PillTitle = Create('TextLabel', {
-        Name = 'Title',
-        Parent = Pill,
+    -- // Header
+    local Header = Create('Frame', {
+        Name = 'Header',
+        Parent = Main,
         BackgroundTransparency = 1,
-        Position = UDim2.new(0, 32, 0, 0),
-        Size = UDim2.new(1, -78, 1, 0),
-        Font = Enum.Font.GothamMedium,
+        Size = UDim2.new(1, 0, 0, HEADER_H)
+    })
+
+    local LogoArea = Create('TextButton', {
+        Name = 'LogoArea',
+        Parent = Header,
+        BackgroundTransparency = 1,
+        AutoButtonColor = false,
+        Text = '',
+        Size = UDim2.fromOffset(SIDEBAR_W, HEADER_H)
+    })
+
+    Create('ImageLabel', {
+        Name = 'Logo',
+        Parent = LogoArea,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(14, 10),
+        Size = UDim2.fromOffset(28, 28),
+        Image = IntroIcon,
+        ScaleType = Enum.ScaleType.Fit
+    }, {
+        Create('UICorner', { CornerRadius = UDim.new(0, 4) })
+    })
+
+    local Title = Create('TextLabel', {
+        Name = 'Title',
+        Parent = LogoArea,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(52, 0),
+        Size = UDim2.new(1, -60, 1, 0),
+        Font = Enum.Font.GothamBold,
         Text = Name,
-        TextSize = 13,
+        TextSize = 15,
         TextTruncate = Enum.TextTruncate.AtEnd,
         TextXAlignment = Enum.TextXAlignment.Left
     })
 
-    Bind(PillTitle, 'TextColor3', 'PrimaryTextColor')
+    Bind(Title, 'TextColor3', 'PrimaryTextColor')
 
-    local KeyChip = Create('TextLabel', {
-        Name = 'KeyChip',
-        Parent = Pill,
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -10, 0.5, 0),
-        Size = UDim2.fromOffset(0, 20),
-        AutomaticSize = Enum.AutomaticSize.X,
-        Font = Enum.Font.GothamMedium,
-        Text = Utility:KeyCodeToString(Library.Prefix),
-        TextSize = 12,
-        BorderSizePixel = 0
+    local SearchHolder = Create('Frame', {
+        Name = 'Search',
+        Parent = Header,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(SIDEBAR_W + 8, 8),
+        Size = UDim2.new(1, -(SIDEBAR_W + 8 + 84), 0, 32)
     }, {
-        Create('UICorner', { CornerRadius = UDim.new(0, 5) }),
-        Create('UIPadding', { PaddingLeft = UDim.new(0, 7), PaddingRight = UDim.new(0, 7) })
+        Create('UICorner', { CornerRadius = UDim.new(0, 4) })
     })
 
-    Bind(KeyChip, 'BackgroundColor3', 'SecondaryColor')
-    Bind(KeyChip, 'TextColor3', 'SecondaryTextColor')
+    Bind(SearchHolder, 'BackgroundColor3', 'SecondaryColor')
+    Stroke(SearchHolder)
 
-    local PillButton = Create('TextButton', {
-        Name = 'PillButton',
-        Parent = Pill,
+    -- search icon (drawn from frames, no asset ids needed)
+    local SearchIcon = Create('Frame', {
+        Name = 'SearchIcon',
+        Parent = SearchHolder,
         BackgroundTransparency = 1,
-        Text = '',
-        Size = UDim2.fromScale(1, 1),
-        ZIndex = 5
+        Position = UDim2.fromOffset(12, 8),
+        Size = UDim2.fromOffset(16, 16)
     })
 
-    -- // Palette (expanded)
-    local Palette = Create('CanvasGroup', {
-        Name = 'Palette',
-        Parent = Main,
+    local Lens = Create('Frame', {
+        Name = 'Lens',
+        Parent = SearchIcon,
         BackgroundTransparency = 1,
-        GroupTransparency = 1,
-        Visible = false,
-        Size = UDim2.fromScale(1, 1)
+        Position = UDim2.fromOffset(1, 1),
+        Size = UDim2.fromOffset(10, 10)
     }, {
-        Create('UICorner', { CornerRadius = UDim.new(0, 12) }),
-        Create('UIListLayout', {
-            SortOrder = Enum.SortOrder.LayoutOrder,
-            FillDirection = Enum.FillDirection.Vertical
-        })
+        Create('UICorner', { CornerRadius = UDim.new(1, 0) })
     })
 
-    local InputBar = Create('Frame', {
-        Name = 'InputBar',
-        Parent = Palette,
-        BackgroundTransparency = 1,
-        LayoutOrder = IsBottom and 3 or 1,
-        Size = UDim2.new(1, 0, 0, INPUT_H)
+    local LensStroke = Create('UIStroke', { Parent = Lens, Thickness = 1.5 })
+
+    Bind(LensStroke, 'Color', 'SecondaryTextColor')
+
+    local Handle = Create('Frame', {
+        Name = 'Handle',
+        Parent = SearchIcon,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(12, 12),
+        Size = UDim2.fromOffset(6, 2),
+        Rotation = 45
     })
 
-    local Prompt = Create('TextButton', {
-        Name = 'Prompt',
-        Parent = InputBar,
-        BackgroundTransparency = 1,
-        AutoButtonColor = false,
-        Position = UDim2.fromOffset(0, 0),
-        Size = UDim2.new(0, 44, 1, 0),
-        Font = Enum.Font.GothamBold,
-        Text = '>',
-        TextSize = 18
-    })
-
-    Bind(Prompt, 'TextColor3', 'AccentColor')
+    Bind(Handle, 'BackgroundColor3', 'SecondaryTextColor')
 
     local CommandInput = Create('TextBox', {
         Name = 'CommandInput',
-        Parent = InputBar,
+        Parent = SearchHolder,
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ClearTextOnFocus = false,
-        Position = UDim2.fromOffset(44, 0),
-        Size = UDim2.new(1, -176, 1, 0),
-        Font = Enum.Font.GothamMedium,
-        PlaceholderText = 'Type a command...',
+        Position = UDim2.fromOffset(38, 0),
+        Size = UDim2.new(1, -48, 1, 0),
+        Font = Enum.Font.Gotham,
+        PlaceholderText = 'Search commands',
         Text = '',
-        TextSize = 15,
+        TextSize = 14,
         TextXAlignment = Enum.TextXAlignment.Left
     })
 
     Bind(CommandInput, 'TextColor3', 'PrimaryTextColor')
     Bind(CommandInput, 'PlaceholderColor3', 'SecondaryTextColor')
 
-    local CountLabel = Create('TextLabel', {
-        Name = 'Count',
-        Parent = InputBar,
+    local MoveButton = Create('TextButton', {
+        Name = 'MoveButton',
+        Parent = Header,
         BackgroundTransparency = 1,
-        Position = UDim2.new(1, -128, 0, 0),
-        Size = UDim2.new(0, 84, 1, 0),
-        Font = Enum.Font.Gotham,
+        AutoButtonColor = false,
         Text = '',
-        TextSize = 12,
-        TextXAlignment = Enum.TextXAlignment.Right
+        Position = UDim2.new(1, -72, 0, 8),
+        Size = UDim2.fromOffset(30, 32)
     })
 
-    Bind(CountLabel, 'TextColor3', 'SecondaryTextColor')
+    local MoveH = Create('Frame', {
+        Name = 'H',
+        Parent = MoveButton,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(14, 1)
+    })
+
+    local MoveV = Create('Frame', {
+        Name = 'V',
+        Parent = MoveButton,
+        BorderSizePixel = 0,
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromScale(0.5, 0.5),
+        Size = UDim2.fromOffset(1, 14)
+    })
+
+    Bind(MoveH, 'BackgroundColor3', 'SecondaryTextColor')
+    Bind(MoveV, 'BackgroundColor3', 'SecondaryTextColor')
 
     local CloseButton = Create('TextButton', {
         Name = 'CloseButton',
-        Parent = InputBar,
+        Parent = Header,
+        BackgroundTransparency = 1,
         AutoButtonColor = false,
-        AnchorPoint = Vector2.new(1, 0.5),
-        Position = UDim2.new(1, -12, 0.5, 0),
-        Size = UDim2.fromOffset(28, 28),
-        Font = Enum.Font.GothamMedium,
-        Text = 'x',
-        TextSize = 14,
-        BorderSizePixel = 0
-    }, {
-        Create('UICorner', { CornerRadius = UDim.new(0, 8), Name = 'CloseButtonCorner' })
+        Position = UDim2.new(1, -40, 0, 8),
+        Size = UDim2.fromOffset(30, 32),
+        Font = Enum.Font.Gotham,
+        Text = '×',
+        TextSize = 26
     })
 
-    Bind(CloseButton, 'BackgroundColor3', 'SecondaryColor')
     Bind(CloseButton, 'TextColor3', 'SecondaryTextColor')
 
-    local Divider = Create('Frame', {
-        Name = 'Divider',
-        Parent = Palette,
+    local HeaderLine = Create('Frame', {
+        Name = 'HeaderLine',
+        Parent = Main,
         BorderSizePixel = 0,
-        BackgroundTransparency = 0.75,
-        LayoutOrder = 2,
-        Size = UDim2.new(1, 0, 0, DIV_H)
+        Position = UDim2.fromOffset(0, HEADER_H),
+        Size = UDim2.new(1, 0, 0, 1)
     })
 
-    Bind(Divider, 'BackgroundColor3', 'AccentColor')
+    Bind(HeaderLine, 'BackgroundColor3', 'BorderColor')
 
-    local List = Create('ScrollingFrame', {
-        Name = 'CommandsHolderScrolling',
-        Parent = Palette,
+    -- // Sidebar
+    local Sidebar = Create('Frame', {
+        Name = 'Sidebar',
+        Parent = Main,
         BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        LayoutOrder = IsBottom and 1 or 3,
-        Size = UDim2.new(1, 0, 0, 60),
-        CanvasSize = UDim2.new(),
-        AutomaticCanvasSize = Enum.AutomaticSize.Y,
-        ScrollBarThickness = 3,
-        ScrollingDirection = Enum.ScrollingDirection.Y,
-        ElasticBehavior = Enum.ElasticBehavior.Never
+        Position = UDim2.fromOffset(0, HEADER_H + 1),
+        Size = UDim2.new(0, SIDEBAR_W, 1, -(HEADER_H + 1 + STATUS_H + 1))
     }, {
-        Create('UIListLayout', {
-            SortOrder = Enum.SortOrder.LayoutOrder,
-            Padding = UDim.new(0, ROW_PAD)
-        }),
-        Create('UIPadding', {
-            PaddingTop = UDim.new(0, 6),
-            PaddingBottom = UDim.new(0, 6),
-            PaddingLeft = UDim.new(0, 8),
-            PaddingRight = UDim.new(0, 8)
-        })
+        Create('UIListLayout', { SortOrder = Enum.SortOrder.LayoutOrder }),
+        Create('UIPadding', { PaddingTop = UDim.new(0, 6) })
     })
 
-    Bind(List, 'ScrollBarImageColor3', 'AccentColor')
+    local SidebarLine = Create('Frame', {
+        Name = 'SidebarLine',
+        Parent = Main,
+        BorderSizePixel = 0,
+        Position = UDim2.fromOffset(SIDEBAR_W, HEADER_H + 1),
+        Size = UDim2.new(0, 1, 1, -(HEADER_H + 1 + STATUS_H + 1))
+    })
+
+    Bind(SidebarLine, 'BackgroundColor3', 'BorderColor')
+
+    -- // Status bar
+    local StatusLine = Create('Frame', {
+        Name = 'StatusLine',
+        Parent = Main,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 1, -(STATUS_H + 1)),
+        Size = UDim2.new(1, 0, 0, 1)
+    })
+
+    Bind(StatusLine, 'BackgroundColor3', 'BorderColor')
+
+    local StatusHints = Create('TextLabel', {
+        Name = 'Hints',
+        Parent = Main,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0, 14, 1, -STATUS_H),
+        Size = UDim2.new(0.7, 0, 0, STATUS_H),
+        Font = Enum.Font.Gotham,
+        Text = 'UP/DOWN  navigate     ENTER  run     TAB  complete     ESC  close',
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left
+    })
+
+    Bind(StatusHints, 'TextColor3', 'SecondaryTextColor')
+
+    local StatusKey = Create('TextLabel', {
+        Name = 'MenuKey',
+        Parent = Main,
+        BackgroundTransparency = 1,
+        Position = UDim2.new(0.7, 0, 1, -STATUS_H),
+        Size = UDim2.new(0.3, -14, 0, STATUS_H),
+        Font = Enum.Font.Gotham,
+        Text = '',
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Right
+    })
+
+    Bind(StatusKey, 'TextColor3', 'SecondaryTextColor')
+
+    -- // Content + pages
+    local Content = Create('Frame', {
+        Name = 'Content',
+        Parent = Main,
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(SIDEBAR_W + 1, HEADER_H + 1),
+        Size = UDim2.new(1, -(SIDEBAR_W + 1), 1, -(HEADER_H + 1 + STATUS_H + 1))
+    })
+
+    local function CreatePage(PageName)
+        return Create('Frame', {
+            Name = PageName .. 'Page',
+            Parent = Content,
+            BackgroundTransparency = 1,
+            Visible = false,
+            Size = UDim2.fromScale(1, 1)
+        }, {
+            Create('UIPadding', {
+                PaddingTop = UDim.new(0, 10),
+                PaddingBottom = UDim.new(0, 10),
+                PaddingLeft = UDim.new(0, 10),
+                PaddingRight = UDim.new(0, 10)
+            })
+        })
+    end
+
+    local function CreatePanel(Parent, PanelTitle, PanelSize, PanelPosition)
+        local Panel = Create('Frame', {
+            Name = PanelTitle .. 'Panel',
+            Parent = Parent,
+            BorderSizePixel = 0,
+            Position = PanelPosition or UDim2.new(),
+            Size = PanelSize or UDim2.fromScale(1, 1)
+        }, {
+            Create('UICorner', { CornerRadius = UDim.new(0, 4) })
+        })
+
+        Bind(Panel, 'BackgroundColor3', 'SecondaryColor')
+        Stroke(Panel)
+
+        local Diamond = Create('Frame', {
+            Name = 'Diamond',
+            Parent = Panel,
+            BorderSizePixel = 0,
+            Position = UDim2.fromOffset(14, 14),
+            Size = UDim2.fromOffset(6, 6),
+            Rotation = 45
+        })
+
+        Bind(Diamond, 'BackgroundColor3', 'AccentColor')
+
+        local PanelLabel = Create('TextLabel', {
+            Name = 'PanelTitle',
+            Parent = Panel,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(30, 0),
+            Size = UDim2.new(1, -140, 0, 34),
+            Font = Enum.Font.GothamMedium,
+            Text = PanelTitle,
+            TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left
+        })
+
+        Bind(PanelLabel, 'TextColor3', 'PrimaryTextColor')
+
+        local RightLabel = Create('TextLabel', {
+            Name = 'PanelInfo',
+            Parent = Panel,
+            BackgroundTransparency = 1,
+            Position = UDim2.new(1, -110, 0, 0),
+            Size = UDim2.new(0, 98, 0, 34),
+            Font = Enum.Font.Gotham,
+            Text = '',
+            TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Right
+        })
+
+        Bind(RightLabel, 'TextColor3', 'SecondaryTextColor')
+
+        local PanelLine = Create('Frame', {
+            Name = 'PanelLine',
+            Parent = Panel,
+            BorderSizePixel = 0,
+            Position = UDim2.fromOffset(0, 34),
+            Size = UDim2.new(1, 0, 0, 1)
+        })
+
+        Bind(PanelLine, 'BackgroundColor3', 'BorderColor')
+
+        local Body = Create('Frame', {
+            Name = 'Body',
+            Parent = Panel,
+            BackgroundTransparency = 1,
+            ClipsDescendants = true,
+            Position = UDim2.fromOffset(0, 35),
+            Size = UDim2.new(1, 0, 1, -35)
+        })
+
+        return Panel, Body, RightLabel
+    end
+
+    local function CreateScroller(Parent)
+        local Scroller = Create('ScrollingFrame', {
+            Parent = Parent,
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0,
+            Size = UDim2.fromScale(1, 1),
+            CanvasSize = UDim2.new(),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollBarThickness = 2,
+            ScrollingDirection = Enum.ScrollingDirection.Y,
+            ElasticBehavior = Enum.ElasticBehavior.Never
+        }, {
+            Create('UIListLayout', { SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, ROW_PAD) }),
+            Create('UIPadding', {
+                PaddingTop = UDim.new(0, 6),
+                PaddingBottom = UDim.new(0, 6),
+                PaddingLeft = UDim.new(0, 6),
+                PaddingRight = UDim.new(0, 8)
+            })
+        })
+
+        Bind(Scroller, 'ScrollBarImageColor3', 'AccentColor')
+
+        return Scroller
+    end
+
+    local CommandsPage = CreatePage('Commands')
+    local ThemesPage = CreatePage('Themes')
+    local SettingsPage = CreatePage('Settings')
+
+    local _, CommandsBody, CommandsInfo = CreatePanel(CommandsPage, 'Commands')
+    local List = CreateScroller(CommandsBody)
 
     local EmptyLabel = Create('TextLabel', {
         Name = 'Empty',
         Parent = List,
         BackgroundTransparency = 1,
         Visible = false,
-        Size = UDim2.new(1, 0, 0, 48),
+        Size = UDim2.new(1, 0, 0, 60),
         Font = Enum.Font.Gotham,
         Text = 'No commands found',
         TextSize = 13
@@ -716,30 +880,21 @@ function Library:CreateWindow(Properties)
 
     Bind(EmptyLabel, 'TextColor3', 'SecondaryTextColor')
 
-    local Footer = Create('Frame', {
-        Name = 'Footer',
-        Parent = Palette,
-        BorderSizePixel = 0,
-        BackgroundTransparency = 0.55,
-        LayoutOrder = 4,
-        Size = UDim2.new(1, 0, 0, FOOT_H)
-    })
+    local _, ThemesBody, ThemesInfo = CreatePanel(ThemesPage, 'Themes')
+    local ThemeList = CreateScroller(ThemesBody)
 
-    Bind(Footer, 'BackgroundColor3', 'SecondaryColor')
+    local _, InterfaceBody = CreatePanel(SettingsPage, 'Interface', UDim2.new(0.5, -5, 1, 0), UDim2.new())
+    local _, SessionBody = CreatePanel(SettingsPage, 'Session', UDim2.new(0.5, -5, 1, 0), UDim2.new(0.5, 5, 0, 0))
 
-    local FooterText = Create('TextLabel', {
-        Name = 'Hints',
-        Parent = Footer,
-        BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(14, 0),
-        Size = UDim2.new(1, -28, 1, 0),
-        Font = Enum.Font.Gotham,
-        Text = 'UP / DOWN  navigate     ENTER  run     TAB  complete     ESC  close',
-        TextSize = 11,
-        TextXAlignment = Enum.TextXAlignment.Left
-    })
-
-    Bind(FooterText, 'TextColor3', 'SecondaryTextColor')
+    for _, Body in next, { InterfaceBody, SessionBody } do
+        Create('UIListLayout', { Parent = Body, SortOrder = Enum.SortOrder.LayoutOrder, Padding = UDim.new(0, 6) })
+        Create('UIPadding', {
+            Parent = Body,
+            PaddingTop = UDim.new(0, 10),
+            PaddingLeft = UDim.new(0, 12),
+            PaddingRight = UDim.new(0, 12)
+        })
+    end
 
     -- // Notification holder
     local Toasts = Create('Frame', {
@@ -748,36 +903,39 @@ function Library:CreateWindow(Properties)
         BackgroundTransparency = 1,
         AnchorPoint = Vector2.new(1, 0),
         Position = UDim2.new(1, -MARGIN, 0, MARGIN),
-        Size = UDim2.new(0, 320, 1, -MARGIN * 2)
+        Size = UDim2.new(0, 300, 1, -MARGIN * 2)
     }, {
         Create('UIListLayout', {
             SortOrder = Enum.SortOrder.LayoutOrder,
             HorizontalAlignment = Enum.HorizontalAlignment.Right,
-            VerticalAlignment = IsBottom and Enum.VerticalAlignment.Top or Enum.VerticalAlignment.Bottom,
-            Padding = UDim.new(0, 8)
+            VerticalAlignment = ToastsOnTop and Enum.VerticalAlignment.Top or Enum.VerticalAlignment.Bottom,
+            Padding = UDim.new(0, 6)
         })
     })
 
-    -- // State
+    -- // Runtime state
     local IsOpen = false
-    local Hovering = false
-    local DragMoved = false
-    local LastKeyTime = 0
     local Selected = 1
     local Rows = {}
     local VisibleList = {}
     local ToastCount = 0
+    local LastKeyTime = 0
+    local Rebinding = false
+    local CurrentTab = 'Commands'
+    local Tabs = {}
+    local Options = { SearchDescriptions = true, CloseOnRun = true }
+    local PrefixButtonLabel
 
     -- // Notifications
-    local function Notify(Title, Text, Duration, Kind)
-        Title = tostring(Title or 'Notification')
+    local function Notify(NotifTitle, Text, Duration, Kind)
+        NotifTitle = tostring(NotifTitle or 'Notification')
         Text = tostring(Text or '')
         Duration = tonumber(Duration) or 5
 
         task.spawn(function()
             local Color = Library.Status[tostring(Kind or ''):lower()] or Library.Theme.AccentColor
-            local TextHeight = Text == '' and 0 or TextService:GetTextSize(Text, 13, Enum.Font.Gotham, Vector2.new(288, math.huge)).Y
-            local Height = (Text == '' and 40 or 48 + TextHeight)
+            local TextHeight = Text == '' and 0 or TextService:GetTextSize(Text, 12, Enum.Font.Gotham, Vector2.new(264, math.huge)).Y
+            local Height = Text == '' and 38 or 44 + TextHeight
 
             ToastCount += 1
 
@@ -789,40 +947,18 @@ function Library:CreateWindow(Properties)
                 Size = UDim2.new(1, 0, 0, Height)
             })
 
-            local Slide = Create('Frame', {
-                Name = 'Slide',
-                Parent = Wrapper,
-                BackgroundTransparency = 1,
-                Position = UDim2.new(0, 380, 0, 0),
-                Size = UDim2.fromScale(1, 1)
-            })
-
-            Create('ImageLabel', {
-                Name = 'Shadow',
-                Parent = Slide,
-                BackgroundTransparency = 1,
-                AnchorPoint = Vector2.new(0.5, 0.5),
-                Position = UDim2.new(0.5, 0, 0.5, 5),
-                Size = UDim2.new(1, 44, 1, 44),
-                Image = 'rbxassetid://6014261993',
-                ImageColor3 = Color3.new(0, 0, 0),
-                ImageTransparency = 0.6,
-                ScaleType = Enum.ScaleType.Slice,
-                SliceCenter = Rect.new(49, 49, 450, 450)
-            })
-
             local Card = Create('Frame', {
                 Name = 'Card',
-                Parent = Slide,
-                BackgroundColor3 = Library.Theme.BackgroundColor,
+                Parent = Wrapper,
+                BackgroundColor3 = Library.Theme.SecondaryColor,
                 BorderSizePixel = 0,
                 ClipsDescendants = true,
+                Position = UDim2.new(0, 340, 0, 0),
                 Size = UDim2.fromScale(1, 1)
             }, {
-                Create('UICorner', { CornerRadius = UDim.new(0, 10) }),
+                Create('UICorner', { CornerRadius = UDim.new(0, 4) }),
                 Create('UIStroke', {
-                    Color = Library.Theme.AccentColor,
-                    Transparency = 0.6,
+                    Color = Library.Theme.BorderColor,
                     Thickness = 1,
                     ApplyStrokeMode = Enum.ApplyStrokeMode.Border
                 })
@@ -833,23 +969,19 @@ function Library:CreateWindow(Properties)
                 Parent = Card,
                 BackgroundColor3 = Color,
                 BorderSizePixel = 0,
-                AnchorPoint = Vector2.new(0, 0.5),
-                Position = UDim2.new(0, 8, 0.5, 0),
-                Size = UDim2.new(0, 3, 1, -20)
-            }, {
-                Create('UICorner', { CornerRadius = UDim.new(1, 0) })
+                Size = UDim2.new(0, 3, 1, 0)
             })
 
             Create('TextLabel', {
                 Name = 'Title',
                 Parent = Card,
                 BackgroundTransparency = 1,
-                Position = UDim2.fromOffset(22, 10),
-                Size = UDim2.new(1, -34, 0, 18),
+                Position = UDim2.fromOffset(16, 8),
+                Size = UDim2.new(1, -26, 0, 18),
                 Font = Enum.Font.GothamMedium,
-                Text = Title,
+                Text = NotifTitle,
                 TextColor3 = Library.Theme.PrimaryTextColor,
-                TextSize = 14,
+                TextSize = 13,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 TextXAlignment = Enum.TextXAlignment.Left
             })
@@ -859,12 +991,12 @@ function Library:CreateWindow(Properties)
                     Name = 'Text',
                     Parent = Card,
                     BackgroundTransparency = 1,
-                    Position = UDim2.fromOffset(22, 30),
-                    Size = UDim2.new(1, -34, 0, TextHeight),
+                    Position = UDim2.fromOffset(16, 27),
+                    Size = UDim2.new(1, -26, 0, TextHeight),
                     Font = Enum.Font.Gotham,
                     Text = Text,
                     TextColor3 = Library.Theme.SecondaryTextColor,
-                    TextSize = 13,
+                    TextSize = 12,
                     TextWrapped = true,
                     TextXAlignment = Enum.TextXAlignment.Left,
                     TextYAlignment = Enum.TextYAlignment.Top
@@ -875,30 +1007,25 @@ function Library:CreateWindow(Properties)
                 Name = 'Progress',
                 Parent = Card,
                 BackgroundColor3 = Color,
-                BackgroundTransparency = 0.35,
                 BorderSizePixel = 0,
-                Position = UDim2.new(0, 12, 1, -6),
-                Size = UDim2.new(1, -24, 0, 2)
-            }, {
-                Create('UICorner', { CornerRadius = UDim.new(1, 0) })
+                Position = UDim2.new(0, 3, 1, -2),
+                Size = UDim2.new(1, -3, 0, 2)
             })
 
             local Dismissed = false
 
-            local ClickArea = Create('TextButton', {
+            Create('TextButton', {
                 Name = 'Dismiss',
                 Parent = Card,
                 BackgroundTransparency = 1,
                 Text = '',
                 Size = UDim2.fromScale(1, 1),
                 ZIndex = 10
-            })
-
-            ClickArea.MouseButton1Click:Connect(function()
+            }).MouseButton1Click:Connect(function()
                 Dismissed = true
             end)
 
-            Utility:Tween(Slide, { Position = UDim2.new(0, 0, 0, 0) }, 0.4, Enum.EasingStyle.Back)
+            Utility:Tween(Card, { Position = UDim2.new() }, 0.35)
             Utility:Tween(Progress, { Size = UDim2.new(0, 0, 0, 2) }, Duration, Enum.EasingStyle.Linear)
 
             local Elapsed = 0
@@ -907,65 +1034,132 @@ function Library:CreateWindow(Properties)
                 Elapsed += task.wait(0.05)
             end
 
-            Utility:Tween(Slide, { Position = UDim2.new(0, 380, 0, 0) }, 0.3, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
+            Utility:Tween(Card, { Position = UDim2.new(0, 340, 0, 0) }, 0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.In)
 
-            task.wait(0.3)
+            task.wait(0.25)
 
-            Utility:Tween(Wrapper, { Size = UDim2.new(1, 0, 0, 0) }, 0.2)
+            Utility:Tween(Wrapper, { Size = UDim2.new(1, 0, 0, 0) }, 0.15)
 
-            task.wait(0.2)
+            task.wait(0.15)
 
             Wrapper:Destroy()
         end)
     end
 
-    -- // Sizing
-    local function ListHeight(Count)
-        if Count == 0 then
-            return 60
-        end
+    -- // Tabs
+    local function StyleTabs(Instant)
+        for TabName, Tab in next, Tabs do
+            local On = TabName == CurrentTab
+            local Time = Instant and 0 or 0.15
 
-        local RowCount = math.min(Count, MAX_ROWS)
+            Utility:Tween(Tab.Button, { BackgroundTransparency = On and 0 or 1, BackgroundColor3 = Library.Theme.SecondaryColor }, Time)
+            Utility:Tween(Tab.Label, { TextColor3 = On and Library.Theme.PrimaryTextColor or Library.Theme.SecondaryTextColor }, Time)
+            Utility:Tween(Tab.Diamond, { BackgroundColor3 = On and Library.Theme.AccentColor or Library.Theme.SecondaryTextColor }, Time)
+            Utility:Tween(Tab.Bar, { BackgroundTransparency = On and 0 or 1, BackgroundColor3 = Library.Theme.AccentColor }, Time)
 
-        return RowCount * ROW_H + (RowCount - 1) * ROW_PAD + 12
-    end
-
-    local function Resize()
-        if IsOpen then
-            local Height = ListHeight(#VisibleList)
-
-            Utility:Tween(List, { Size = UDim2.new(1, 0, 0, Height) }, 0.28)
-            Utility:Tween(Root, { Size = UDim2.fromOffset(WIDTH, INPUT_H + DIV_H + Height + FOOT_H) }, 0.28)
-        else
-            Utility:Tween(Root, { Size = UDim2.fromOffset(PILL_W, PILL_H) }, 0.3)
+            Tab.Page.Visible = On
         end
     end
+
+    local function SelectTab(TabName)
+        if not Tabs[TabName] then
+            return
+        end
+
+        CurrentTab = TabName
+
+        StyleTabs(false)
+    end
+
+    local function CreateTab(TabName, Page, Order)
+        local Button = Create('TextButton', {
+            Name = TabName .. 'Tab',
+            Parent = Sidebar,
+            AutoButtonColor = false,
+            BorderSizePixel = 0,
+            BackgroundTransparency = 1,
+            LayoutOrder = Order,
+            Text = '',
+            Size = UDim2.new(1, 0, 0, 38)
+        })
+
+        local Bar = Create('Frame', {
+            Name = 'Bar',
+            Parent = Button,
+            BorderSizePixel = 0,
+            BackgroundTransparency = 1,
+            Size = UDim2.new(0, 2, 1, 0)
+        })
+
+        local Diamond = Create('Frame', {
+            Name = 'Diamond',
+            Parent = Button,
+            BorderSizePixel = 0,
+            Position = UDim2.fromOffset(18, 16),
+            Size = UDim2.fromOffset(6, 6),
+            Rotation = 45
+        })
+
+        local Label = Create('TextLabel', {
+            Name = 'Label',
+            Parent = Button,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(40, 0),
+            Size = UDim2.new(1, -50, 1, 0),
+            Font = Enum.Font.GothamMedium,
+            Text = TabName,
+            TextSize = 14,
+            TextXAlignment = Enum.TextXAlignment.Left
+        })
+
+        Tabs[TabName] = { Button = Button, Bar = Bar, Diamond = Diamond, Label = Label, Page = Page }
+
+        Button.MouseButton1Click:Connect(function()
+            SelectTab(TabName)
+        end)
+
+        Button.MouseEnter:Connect(function()
+            if CurrentTab ~= TabName then
+                Utility:Tween(Label, { TextColor3 = Library.Theme.PrimaryTextColor }, 0.12)
+            end
+        end)
+
+        Button.MouseLeave:Connect(function()
+            if CurrentTab ~= TabName then
+                Utility:Tween(Label, { TextColor3 = Library.Theme.SecondaryTextColor }, 0.12)
+            end
+        end)
+    end
+
+    CreateTab('Commands', CommandsPage, 1)
+    CreateTab('Themes', ThemesPage, 2)
+    CreateTab('Settings', SettingsPage, 3)
 
     -- // Selection
     local function UpdateSelection(Instant)
         for _, Entry in next, Rows do
             local On = VisibleList[Selected] == Entry
-            local Transparency = On and 0.85 or 1
-            local BarSize = UDim2.fromOffset(3, On and 18 or 0)
+            local Transparency = On and 0.35 or 1
+            local BarSize = UDim2.fromOffset(2, On and 22 or 0)
 
             if Instant then
                 Entry.Row.BackgroundTransparency = Transparency
                 Entry.Bar.Size = BarSize
             else
-                Utility:Tween(Entry.Row, { BackgroundTransparency = Transparency }, 0.15)
-                Utility:Tween(Entry.Bar, { Size = BarSize }, 0.15)
+                Utility:Tween(Entry.Row, { BackgroundTransparency = Transparency }, 0.12)
+                Utility:Tween(Entry.Bar, { Size = BarSize }, 0.12)
             end
         end
     end
 
     local function ScrollToSelected()
-        local Top = (Selected - 1) * (ROW_H + ROW_PAD)
-        local Bottom = Top + ROW_H + 12
-        local Window = ListHeight(#VisibleList)
+        local Top = 6 + (Selected - 1) * (ROW_H + ROW_PAD)
+        local Bottom = Top + ROW_H + 6
+        local Window = List.AbsoluteWindowSize.Y
         local Current = List.CanvasPosition.Y
 
-        if Top < Current then
-            List.CanvasPosition = Vector2.new(0, Top)
+        if Top - 6 < Current then
+            List.CanvasPosition = Vector2.new(0, math.max(Top - 6, 0))
         elseif Bottom > Current + Window then
             List.CanvasPosition = Vector2.new(0, Bottom - Window)
         end
@@ -989,8 +1183,11 @@ function Library:CreateWindow(Properties)
     local function Refresh()
         local Query = CommandInput.Text:lower():match('^%s*(%S*)') or ''
         local Matches = {}
+        local Total = 0
 
         for _, Entry in next, Rows do
+            Total += 1
+
             local CommandName = Entry.Command.Name
             local Score
 
@@ -1002,7 +1199,7 @@ function Library:CreateWindow(Properties)
                 Score = 1
             elseif CommandName:find(Query, 1, true) then
                 Score = 2
-            elseif Entry.Command.Description:lower():find(Query, 1, true) then
+            elseif Options.SearchDescriptions and Entry.Command.Description:lower():find(Query, 1, true) then
                 Score = 3
             end
 
@@ -1031,69 +1228,9 @@ function Library:CreateWindow(Properties)
         Selected = 1
         List.CanvasPosition = Vector2.new(0, 0)
         EmptyLabel.Visible = #Matches == 0
-
-        local Total = 0
-
-        for _ in next, Rows do
-            Total += 1
-        end
-
-        CountLabel.Text = (Query == '' and Total or #Matches) .. ((Query == '' and Total or #Matches) == 1 and ' command' or ' commands')
+        CommandsInfo.Text = (Query == '' and Total or #Matches) .. ' / ' .. Total
 
         UpdateSelection(true)
-        Resize()
-    end
-
-    -- // Open / Close
-    local function Open()
-        if IsOpen then
-            return
-        end
-
-        IsOpen = true
-
-        Palette.Visible = true
-        CommandInput.Text = ''
-
-        Refresh()
-
-        Utility:Tween(Pill, { GroupTransparency = 1 }, 0.12)
-        Utility:Tween(Palette, { GroupTransparency = 0 }, 0.25)
-
-        task.delay(0.12, function()
-            if IsOpen then
-                Pill.Visible = false
-            end
-        end)
-
-        task.defer(function()
-            if IsOpen then
-                CommandInput:CaptureFocus()
-            end
-        end)
-    end
-
-    local function Close()
-        if not IsOpen then
-            return
-        end
-
-        IsOpen = false
-
-        CommandInput:ReleaseFocus()
-
-        Pill.Visible = true
-
-        Utility:Tween(Palette, { GroupTransparency = 1 }, 0.15)
-        Utility:Tween(Pill, { GroupTransparency = 0 }, 0.3)
-
-        Resize()
-
-        task.delay(0.2, function()
-            if not IsOpen then
-                Palette.Visible = false
-            end
-        end)
     end
 
     -- // Execute
@@ -1130,11 +1267,7 @@ function Library:CreateWindow(Properties)
             table.insert(Tokens, Token)
         end
 
-        if #Tokens == 0 then
-            return
-        end
-
-        local Entry = Commands[Tokens[1]:lower()]
+        local Entry = Tokens[1] and Commands[Tokens[1]:lower()]
 
         if not Entry then
             local Pick = VisibleList[Selected]
@@ -1145,13 +1278,20 @@ function Library:CreateWindow(Properties)
         end
 
         if not Entry then
-            Notify('Command not found', Tokens[1], 3, 'warn')
+            if #Tokens > 0 then
+                Notify('Command not found', Tokens[1], 3, 'warn')
+            end
 
-            return
+            return false
         end
 
-        table.remove(Tokens, 1)
-        Execute(Entry, Tokens)
+        if Commands[(Tokens[1] or ''):lower()] then
+            table.remove(Tokens, 1)
+        elseif #Tokens > 0 then
+            table.remove(Tokens, 1)
+        end
+
+        return Execute(Entry, Tokens)
     end
 
     local function Autocomplete()
@@ -1163,6 +1303,303 @@ function Library:CreateWindow(Properties)
         end
     end
 
+    -- // Open / Close
+    local function Open()
+        if IsOpen then
+            return
+        end
+
+        IsOpen = true
+
+        Root.Visible = true
+        RootScale.Scale = BaseScale * 0.97
+
+        Utility:Tween(RootScale, { Scale = BaseScale }, 0.25)
+        Utility:Tween(Main, { GroupTransparency = 0 }, 0.2)
+
+        task.defer(function()
+            if IsOpen then
+                CommandInput:CaptureFocus()
+            end
+        end)
+    end
+
+    local function Close()
+        if not IsOpen then
+            return
+        end
+
+        IsOpen = false
+
+        CommandInput:ReleaseFocus()
+
+        Utility:Tween(RootScale, { Scale = BaseScale * 0.97 }, 0.2)
+        Utility:Tween(Main, { GroupTransparency = 1 }, 0.18)
+
+        task.delay(0.2, function()
+            if not IsOpen then
+                Root.Visible = false
+            end
+        end)
+    end
+
+    -- // Settings controls
+    local function CreateCheckbox(Parent, Text, Default, Order, Callback)
+        local State = Default
+
+        local Row = Create('TextButton', {
+            Name = Text .. 'Checkbox',
+            Parent = Parent,
+            BackgroundTransparency = 1,
+            AutoButtonColor = false,
+            Text = '',
+            LayoutOrder = Order,
+            Size = UDim2.new(1, 0, 0, 24)
+        })
+
+        local Box = Create('Frame', {
+            Name = 'Box',
+            Parent = Row,
+            BorderSizePixel = 0,
+            AnchorPoint = Vector2.new(0, 0.5),
+            Position = UDim2.new(0, 0, 0.5, 0),
+            Size = UDim2.fromOffset(16, 16)
+        }, {
+            Create('UICorner', { CornerRadius = UDim.new(0, 3) })
+        })
+
+        Bind(Box, 'BackgroundColor3', 'BackgroundColor')
+        Stroke(Box)
+
+        local Fill = Create('Frame', {
+            Name = 'Fill',
+            Parent = Box,
+            BorderSizePixel = 0,
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            Position = UDim2.fromScale(0.5, 0.5),
+            Size = State and UDim2.fromOffset(8, 8) or UDim2.fromOffset(0, 0)
+        }, {
+            Create('UICorner', { CornerRadius = UDim.new(0, 2) })
+        })
+
+        Bind(Fill, 'BackgroundColor3', 'AccentColor')
+
+        local Label = Create('TextLabel', {
+            Name = 'Label',
+            Parent = Row,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(26, 0),
+            Size = UDim2.new(1, -26, 1, 0),
+            Font = Enum.Font.Gotham,
+            Text = Text,
+            TextSize = 13,
+            TextXAlignment = Enum.TextXAlignment.Left
+        })
+
+        Bind(Label, 'TextColor3', 'PrimaryTextColor')
+
+        Row.MouseButton1Click:Connect(function()
+            State = not State
+
+            Utility:Tween(Fill, { Size = State and UDim2.fromOffset(8, 8) or UDim2.fromOffset(0, 0) }, 0.12)
+
+            Callback(State)
+        end)
+    end
+
+    local function CreateButton(Parent, Text, Order, Size, Callback)
+        local Button = Create('TextButton', {
+            Name = Text .. 'Button',
+            Parent = Parent,
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            LayoutOrder = Order,
+            Size = Size,
+            Font = Enum.Font.GothamMedium,
+            Text = Text,
+            TextSize = 13
+        }, {
+            Create('UICorner', { CornerRadius = UDim.new(0, 4) })
+        })
+
+        Bind(Button, 'BackgroundColor3', 'BackgroundColor')
+        Bind(Button, 'TextColor3', 'PrimaryTextColor')
+
+        local ButtonStroke = Stroke(Button)
+
+        Button.MouseEnter:Connect(function()
+            Utility:Tween(ButtonStroke, { Color = Library.Theme.AccentColor }, 0.12)
+        end)
+
+        Button.MouseLeave:Connect(function()
+            Utility:Tween(ButtonStroke, { Color = Library.Theme.BorderColor }, 0.12)
+        end)
+
+        Button.MouseButton1Click:Connect(Callback)
+
+        return Button
+    end
+
+    local function UpdatePrefixLabels()
+        local KeyText = Utility:KeyCodeToString(Library.Prefix)
+
+        StatusKey.Text = 'menu key: ' .. KeyText
+
+        if PrefixButtonLabel then
+            PrefixButtonLabel.Text = KeyText
+        end
+    end
+
+    CreateCheckbox(InterfaceBody, 'Search command descriptions', true, 1, function(State)
+        Options.SearchDescriptions = State
+
+        Refresh()
+    end)
+
+    CreateCheckbox(InterfaceBody, 'Close menu after running a command', true, 2, function(State)
+        Options.CloseOnRun = State
+    end)
+
+    local KeyRow = Create('Frame', {
+        Name = 'MenuKeyRow',
+        Parent = InterfaceBody,
+        BackgroundTransparency = 1,
+        LayoutOrder = 3,
+        Size = UDim2.new(1, 0, 0, 28)
+    })
+
+    local KeyRowLabel = Create('TextLabel', {
+        Name = 'Label',
+        Parent = KeyRow,
+        BackgroundTransparency = 1,
+        Size = UDim2.new(1, -100, 1, 0),
+        Font = Enum.Font.Gotham,
+        Text = 'Menu key',
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left
+    })
+
+    Bind(KeyRowLabel, 'TextColor3', 'PrimaryTextColor')
+
+    PrefixButtonLabel = CreateButton(KeyRow, Utility:KeyCodeToString(Library.Prefix), 1, UDim2.fromOffset(90, 26), function()
+        Rebinding = true
+        PrefixButtonLabel.Text = 'press a key...'
+    end)
+
+    PrefixButtonLabel.AnchorPoint = Vector2.new(1, 0.5)
+    PrefixButtonLabel.Position = UDim2.new(1, 0, 0.5, 0)
+
+    CreateButton(SessionBody, 'Send test notification', 1, UDim2.new(1, 0, 0, 30), function()
+        Notify('Notification', 'This is how notifications look.', 4, 'success')
+    end)
+
+    CreateButton(SessionBody, 'Unload UI', 2, UDim2.new(1, 0, 0, 30), function()
+        Utility:Destroy(false)
+    end)
+
+    UpdatePrefixLabels()
+
+    -- // Themes page
+    local function BuildThemes()
+        for _, Child in next, ThemeList:GetChildren() do
+            if Child:IsA('TextButton') then
+                Child:Destroy()
+            end
+        end
+
+        local Names = {}
+
+        for ThemeName in next, Library.Themes do
+            table.insert(Names, ThemeName)
+        end
+
+        table.sort(Names)
+
+        ThemesInfo.Text = #Names .. ' themes'
+
+        for Index, ThemeName in next, Names do
+            local Resolved = ResolveTheme(ThemeName)
+            local Active = ThemeName == Library.ThemeName
+
+            local Row = Create('TextButton', {
+                Name = ThemeName .. 'Theme',
+                Parent = ThemeList,
+                AutoButtonColor = false,
+                BorderSizePixel = 0,
+                BackgroundTransparency = 1,
+                LayoutOrder = Index,
+                Text = '',
+                Size = UDim2.new(1, 0, 0, 34)
+            }, {
+                Create('UICorner', { CornerRadius = UDim.new(0, 3) })
+            })
+
+            Bind(Row, 'BackgroundColor3', 'BorderColor')
+
+            for SwatchIndex, SwatchColor in next, { Resolved.BackgroundColor, Resolved.SecondaryColor, Resolved.AccentColor } do
+                Create('Frame', {
+                    Name = 'Swatch' .. SwatchIndex,
+                    Parent = Row,
+                    BackgroundColor3 = SwatchColor,
+                    BorderSizePixel = 0,
+                    AnchorPoint = Vector2.new(0, 0.5),
+                    Position = UDim2.new(0, 10 + (SwatchIndex - 1) * 16, 0.5, 0),
+                    Size = UDim2.fromOffset(12, 12)
+                }, {
+                    Create('UICorner', { CornerRadius = UDim.new(0, 2) }),
+                    Create('UIStroke', { Color = Resolved.BorderColor, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
+                })
+            end
+
+            local ThemeLabel = Create('TextLabel', {
+                Name = 'Label',
+                Parent = Row,
+                BackgroundTransparency = 1,
+                Position = UDim2.fromOffset(66, 0),
+                Size = UDim2.new(1, -110, 1, 0),
+                Font = Enum.Font.GothamMedium,
+                Text = ThemeName:sub(1, 1):upper() .. ThemeName:sub(2),
+                TextSize = 13,
+                TextXAlignment = Enum.TextXAlignment.Left
+            })
+
+            Bind(ThemeLabel, 'TextColor3', 'PrimaryTextColor')
+
+            if Active then
+                local Marker = Create('Frame', {
+                    Name = 'Active',
+                    Parent = Row,
+                    BorderSizePixel = 0,
+                    AnchorPoint = Vector2.new(1, 0.5),
+                    Position = UDim2.new(1, -14, 0.5, 0),
+                    Size = UDim2.fromOffset(6, 6),
+                    Rotation = 45
+                })
+
+                Bind(Marker, 'BackgroundColor3', 'AccentColor')
+            end
+
+            Row.MouseEnter:Connect(function()
+                Utility:Tween(Row, { BackgroundTransparency = 0.5 }, 0.12)
+            end)
+
+            Row.MouseLeave:Connect(function()
+                Utility:Tween(Row, { BackgroundTransparency = 1 }, 0.12)
+            end)
+
+            Row.MouseButton1Click:Connect(function()
+                Library.ThemeName = ThemeName
+                Library.Theme = ResolveTheme(ThemeName)
+
+                ApplyTheme(true)
+                StyleTabs(false)
+                BuildThemes()
+            end)
+        end
+    end
+
+    BuildThemes()
+
     -- // Dragging
     local function MakeDraggable(Handle)
         local Dragging = false
@@ -1171,7 +1608,6 @@ function Library:CreateWindow(Properties)
         Utility:Connect(Handle.InputBegan, function(Input)
             if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
                 Dragging = true
-                DragMoved = false
                 DragStart = Input.Position
                 StartPosition = Root.Position
 
@@ -1188,95 +1624,114 @@ function Library:CreateWindow(Properties)
 
         Utility:Connect(UserInputService.InputChanged, function(Input)
             if Dragging and (Input.UserInputType == Enum.UserInputType.MouseMovement or Input.UserInputType == Enum.UserInputType.Touch) then
-                local Delta = Input.Position - DragStart
-
-                if Delta.Magnitude > 4 then
-                    DragMoved = true
-                end
+                local Delta = (Input.Position - DragStart) / BaseScale
 
                 Root.Position = UDim2.new(
-                    StartPosition.X.Scale, StartPosition.X.Offset + Delta.X,
-                    StartPosition.Y.Scale, StartPosition.Y.Offset + Delta.Y
+                    StartPosition.X.Scale, StartPosition.X.Offset + Delta.X * BaseScale,
+                    StartPosition.Y.Scale, StartPosition.Y.Offset + Delta.Y * BaseScale
                 )
             end
         end)
     end
 
     if Draggable then
-        MakeDraggable(PillButton)
-        MakeDraggable(Prompt)
+        MakeDraggable(LogoArea)
+        MakeDraggable(MoveButton)
     end
 
     -- // Events
-    Utility:Connect(PillButton.MouseButton1Click, function()
-        if not DragMoved then
-            Open()
-        end
+    Utility:Connect(MoveButton.MouseEnter, function()
+        Utility:Tween(MoveH, { BackgroundColor3 = Library.Theme.AccentColor }, 0.12)
+        Utility:Tween(MoveV, { BackgroundColor3 = Library.Theme.AccentColor }, 0.12)
     end)
 
-    Utility:Connect(Main.MouseEnter, function()
-        Hovering = true
-    end)
-
-    Utility:Connect(Main.MouseLeave, function()
-        Hovering = false
+    Utility:Connect(MoveButton.MouseLeave, function()
+        Utility:Tween(MoveH, { BackgroundColor3 = Library.Theme.SecondaryTextColor }, 0.12)
+        Utility:Tween(MoveV, { BackgroundColor3 = Library.Theme.SecondaryTextColor }, 0.12)
     end)
 
     Utility:Connect(CloseButton.MouseEnter, function()
-        Utility:Tween(CloseButton, { TextColor3 = Library.Status.error }, 0.2)
+        Utility:Tween(CloseButton, { TextColor3 = Library.Status.error }, 0.12)
     end)
 
     Utility:Connect(CloseButton.MouseLeave, function()
-        Utility:Tween(CloseButton, { TextColor3 = Library.Theme.SecondaryTextColor }, 0.2)
+        Utility:Tween(CloseButton, { TextColor3 = Library.Theme.SecondaryTextColor }, 0.12)
     end)
 
     Utility:Connect(CloseButton.MouseButton1Click, function()
-        Utility:Destroy(false)
+        Close()
     end)
 
     Utility:Connect(CommandInput:GetPropertyChangedSignal('Text'), function()
         local PrefixText = Utility:KeyCodeToString(Library.Prefix)
         local Text = CommandInput.Text
 
-        -- Strip the prefix character that gets typed when the palette opens
+        -- strip the prefix character that is typed when the menu opens
         if IsOpen and #PrefixText == 1 and Text:sub(1, 1) == PrefixText then
             CommandInput.Text = Text:sub(2)
 
             return
         end
 
+        if CurrentTab ~= 'Commands' and Text ~= '' then
+            SelectTab('Commands')
+        end
+
         Refresh()
     end)
 
     Utility:Connect(CommandInput.FocusLost, function(EnterPressed)
-        if not IsOpen then
+        if not IsOpen or not EnterPressed then
             return
         end
 
-        if EnterPressed then
-            Submit()
+        Submit()
+
+        CommandInput.Text = ''
+
+        if Options.CloseOnRun then
             Close()
         else
-            task.delay(0.1, function()
-                if IsOpen and not CommandInput:IsFocused() and not Hovering then
-                    Close()
+            task.defer(function()
+                if IsOpen then
+                    CommandInput:CaptureFocus()
                 end
             end)
         end
     end)
 
     Utility:Connect(UserInputService.InputBegan, function(Input, Processed)
+        if Rebinding and Input.UserInputType == Enum.UserInputType.Keyboard then
+            Rebinding = false
+
+            if Input.KeyCode ~= Enum.KeyCode.Escape then
+                Library.Prefix = Input.KeyCode
+            end
+
+            UpdatePrefixLabels()
+
+            return
+        end
+
         if IsOpen then
             local Count = #VisibleList
 
-            if Input.KeyCode == Enum.KeyCode.Down and Count > 0 then
+            if CurrentTab == 'Commands' and Count > 0 and Input.KeyCode == Enum.KeyCode.Down then
                 Select(Selected % Count + 1, true)
-            elseif Input.KeyCode == Enum.KeyCode.Up and Count > 0 then
+            elseif CurrentTab == 'Commands' and Count > 0 and Input.KeyCode == Enum.KeyCode.Up then
                 Select((Selected - 2) % Count + 1, true)
-            elseif Input.KeyCode == Enum.KeyCode.Tab then
+            elseif Input.KeyCode == Enum.KeyCode.Tab and CurrentTab == 'Commands' then
                 Autocomplete()
             elseif Input.KeyCode == Enum.KeyCode.Escape then
                 Close()
+            elseif not CommandInput:IsFocused() and Input.KeyCode == Library.Prefix then
+                Close()
+            elseif not CommandInput:IsFocused() and Input.KeyCode == Enum.KeyCode.Return and CurrentTab == 'Commands' then
+                Submit()
+
+                if Options.CloseOnRun then
+                    Close()
+                end
             end
 
             return
@@ -1285,10 +1740,6 @@ function Library:CreateWindow(Properties)
         if not Processed and Library.Prefix and Input.KeyCode == Library.Prefix then
             Open()
         end
-    end)
-
-    Utility:Connect(RunService.RenderStepped, function(DeltaTime)
-        StrokeGradient.Rotation = (StrokeGradient.Rotation + DeltaTime * 45) % 360
     end)
 
     -- // Window Functions
@@ -1319,7 +1770,8 @@ function Library:CreateWindow(Properties)
 
         if KeyCode then
             Library.Prefix = KeyCode
-            KeyChip.Text = Utility:KeyCodeToString(KeyCode)
+
+            UpdatePrefixLabels()
         end
     end
 
@@ -1328,6 +1780,8 @@ function Library:CreateWindow(Properties)
             Utility:Log('Error', 'A Theme Already Exists With The Name ' .. ThemeName)
         else
             Library.Themes[ThemeName:lower()] = NewTheme
+
+            BuildThemes()
         end
     end
 
@@ -1348,9 +1802,11 @@ function Library:CreateWindow(Properties)
     function WindowFunctions:ChangeTheme(NewTheme)
         if type(NewTheme) == 'table' then
             Library.Themes['custom'] = NewTheme
+            Library.ThemeName = 'custom'
             Library.Theme = ResolveTheme(NewTheme)
         elseif type(NewTheme) == 'string' then
             if Library.Themes[NewTheme:lower()] then
+                Library.ThemeName = NewTheme:lower()
                 Library.Theme = ResolveTheme(NewTheme)
             else
                 Utility:Log('Error', 'Theme Doesn\'t exist: ' .. NewTheme)
@@ -1360,10 +1816,12 @@ function Library:CreateWindow(Properties)
         end
 
         ApplyTheme(true)
+        StyleTabs(false)
+        BuildThemes()
     end
 
-    function WindowFunctions:CreateNotification(Title, Text, Duration, Kind)
-        Notify(Title, Text, Duration, Kind)
+    function WindowFunctions:CreateNotification(NotifTitle, Text, Duration, Kind)
+        Notify(NotifTitle, Text, Duration, Kind)
     end
 
     function WindowFunctions:RemoveCommand(CommandName)
@@ -1399,7 +1857,6 @@ function Library:CreateWindow(Properties)
 
         Commands[CommandName] = Command
 
-        -- Row
         local Row = Create('Frame', {
             Name = CommandName .. 'CommandHolder',
             Parent = List,
@@ -1407,10 +1864,10 @@ function Library:CreateWindow(Properties)
             BackgroundTransparency = 1,
             Size = UDim2.new(1, 0, 0, ROW_H)
         }, {
-            Create('UICorner', { CornerRadius = UDim.new(0, 8), Name = CommandName .. 'CommandsHolderCorner' })
+            Create('UICorner', { CornerRadius = UDim.new(0, 3), Name = CommandName .. 'CommandsHolderCorner' })
         })
 
-        Bind(Row, 'BackgroundColor3', 'AccentColor')
+        Bind(Row, 'BackgroundColor3', 'BorderColor')
 
         local Bar = Create('Frame', {
             Name = 'SelectBar',
@@ -1418,9 +1875,7 @@ function Library:CreateWindow(Properties)
             BorderSizePixel = 0,
             AnchorPoint = Vector2.new(0, 0.5),
             Position = UDim2.new(0, 0, 0.5, 0),
-            Size = UDim2.fromOffset(3, 0)
-        }, {
-            Create('UICorner', { CornerRadius = UDim.new(1, 0) })
+            Size = UDim2.fromOffset(2, 0)
         })
 
         Bind(Bar, 'BackgroundColor3', 'AccentColor')
@@ -1456,7 +1911,7 @@ function Library:CreateWindow(Properties)
         Bind(NameLabel, 'TextColor3', 'PrimaryTextColor')
 
         for Index, Argument in next, Arguments do
-            local Chip = Create('TextLabel', {
+            local Tag = Create('TextLabel', {
                 Name = 'Argument' .. Index,
                 Parent = Line,
                 BorderSizePixel = 0,
@@ -1467,19 +1922,20 @@ function Library:CreateWindow(Properties)
                 Text = tostring(Argument),
                 TextSize = 11
             }, {
-                Create('UICorner', { CornerRadius = UDim.new(0, 4) }),
+                Create('UICorner', { CornerRadius = UDim.new(0, 3) }),
                 Create('UIPadding', { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) })
             })
 
-            Bind(Chip, 'BackgroundColor3', 'SecondaryColor')
-            Bind(Chip, 'TextColor3', 'SecondaryTextColor')
+            Bind(Tag, 'BackgroundColor3', 'BackgroundColor')
+            Bind(Tag, 'TextColor3', 'SecondaryTextColor')
+            Stroke(Tag)
         end
 
         local DescriptionLabel = Create('TextLabel', {
             Name = 'Description',
             Parent = Row,
             BackgroundTransparency = 1,
-            Position = UDim2.fromOffset(14, 26),
+            Position = UDim2.fromOffset(14, 25),
             Size = UDim2.new(1, -24, 0, 14),
             Font = Enum.Font.Gotham,
             Text = Description,
@@ -1511,42 +1967,30 @@ function Library:CreateWindow(Properties)
 
         Button.MouseButton1Click:Connect(function()
             if #Command.Arguments > 0 then
-                -- needs input: fill the box and let the user type the arguments
                 CommandInput.Text = CommandName .. ' '
                 CommandInput:CaptureFocus()
                 CommandInput.CursorPosition = #CommandInput.Text + 1
             else
                 Execute(Command, {})
-                Close()
+
+                if Options.CloseOnRun then
+                    Close()
+                end
             end
         end)
 
         Refresh()
     end
 
-    -- // Intro
+    -- // Intro (flat splash)
     local function PlayIntro()
         local Blur
 
         if IntroBlur == true then
             Blur = Create('BlurEffect', { Name = 'VisualIntroBlur', Size = 0, Parent = Lighting })
 
-            Utility:Tween(Blur, { Size = IntroBlurIntensity }, 0.6)
+            Utility:Tween(Blur, { Size = IntroBlurIntensity }, 0.5)
         end
-
-        local SplashShadow = Create('ImageLabel', {
-            Name = 'SplashShadow',
-            Parent = Container,
-            BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(0.5, 0.5),
-            Position = UDim2.new(0.5, 0, 0.5, 10),
-            Size = UDim2.fromOffset(364, 254),
-            Image = 'rbxassetid://6014261993',
-            ImageColor3 = Color3.new(0, 0, 0),
-            ImageTransparency = 1,
-            ScaleType = Enum.ScaleType.Slice,
-            SliceCenter = Rect.new(49, 49, 450, 450)
-        })
 
         local Splash = Create('CanvasGroup', {
             Name = 'Splash',
@@ -1555,38 +1999,50 @@ function Library:CreateWindow(Properties)
             BorderSizePixel = 0,
             AnchorPoint = Vector2.new(0.5, 0.5),
             Position = UDim2.fromScale(0.5, 0.5),
-            Size = UDim2.fromOffset(300, 190),
+            Size = UDim2.fromOffset(300, 150),
             GroupTransparency = 1
         }, {
-            Create('UICorner', { CornerRadius = UDim.new(0, 16) }),
-            Create('UIStroke', { Color = Library.Theme.AccentColor, Transparency = 0.5, Thickness = 1.5 })
+            Create('UICorner', { CornerRadius = UDim.new(0, 4) }),
+            Create('UIStroke', { Color = Library.Theme.BorderColor, Thickness = 1, ApplyStrokeMode = Enum.ApplyStrokeMode.Border })
         })
-
-        local Scale = Create('UIScale', { Parent = Splash, Scale = 0.92 })
 
         Create('ImageLabel', {
             Name = 'IntroImage',
             Parent = Splash,
             BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(0.5, 0),
-            Position = UDim2.new(0.5, 0, 0, 26),
-            Size = UDim2.fromOffset(64, 64),
+            Position = UDim2.fromOffset(22, 22),
+            Size = UDim2.fromOffset(48, 48),
             Image = IntroIcon,
             ScaleType = Enum.ScaleType.Fit
+        }, {
+            Create('UICorner', { CornerRadius = UDim.new(0, 4) })
         })
 
         Create('TextLabel', {
             Name = 'IntroText',
             Parent = Splash,
             BackgroundTransparency = 1,
-            AnchorPoint = Vector2.new(0.5, 0),
-            Position = UDim2.new(0.5, 0, 0, 104),
-            Size = UDim2.new(1, -40, 0, 24),
+            Position = UDim2.fromOffset(82, 24),
+            Size = UDim2.new(1, -96, 0, 24),
             Font = Enum.Font.GothamBold,
             Text = IntroText,
             TextColor3 = Library.Theme.PrimaryTextColor,
-            TextSize = 18,
-            TextTruncate = Enum.TextTruncate.AtEnd
+            TextSize = 17,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            TextXAlignment = Enum.TextXAlignment.Left
+        })
+
+        local Status = Create('TextLabel', {
+            Name = 'Status',
+            Parent = Splash,
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(82, 48),
+            Size = UDim2.new(1, -96, 0, 18),
+            Font = Enum.Font.Gotham,
+            Text = 'initializing',
+            TextColor3 = Library.Theme.SecondaryTextColor,
+            TextSize = 12,
+            TextXAlignment = Enum.TextXAlignment.Left
         })
 
         local Track = Create('Frame', {
@@ -1594,10 +2050,8 @@ function Library:CreateWindow(Properties)
             Parent = Splash,
             BackgroundColor3 = Library.Theme.SecondaryColor,
             BorderSizePixel = 0,
-            Position = UDim2.new(0, 40, 0, 150),
-            Size = UDim2.new(1, -80, 0, 4)
-        }, {
-            Create('UICorner', { CornerRadius = UDim.new(1, 0) })
+            Position = UDim2.new(0, 22, 1, -38),
+            Size = UDim2.new(1, -44, 0, 3)
         })
 
         local Fill = Create('Frame', {
@@ -1606,29 +2060,28 @@ function Library:CreateWindow(Properties)
             BackgroundColor3 = Library.Theme.AccentColor,
             BorderSizePixel = 0,
             Size = UDim2.fromScale(0, 1)
-        }, {
-            Create('UICorner', { CornerRadius = UDim.new(1, 0) })
         })
 
-        Utility:Tween(Splash, { GroupTransparency = 0 }, 0.35)
-        Utility:Tween(SplashShadow, { ImageTransparency = 0.45 }, 0.35)
-        Utility:Tween(Scale, { Scale = 1 }, 0.5, Enum.EasingStyle.Back)
-        Utility:Tween(Fill, { Size = UDim2.fromScale(1, 1) }, 1.5, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
+        Utility:Tween(Splash, { GroupTransparency = 0 }, 0.25)
+        Utility:Tween(Fill, { Size = UDim2.fromScale(1, 1) }, 1.3, Enum.EasingStyle.Quad, Enum.EasingDirection.InOut)
 
-        task.wait(1.8)
+        task.wait(0.45)
+        Status.Text = 'loading commands'
+        task.wait(0.45)
+        Status.Text = 'building interface'
+        task.wait(0.4)
+        Status.Text = 'ready'
+        task.wait(0.25)
 
-        Utility:Tween(Splash, { GroupTransparency = 1 }, 0.3)
-        Utility:Tween(SplashShadow, { ImageTransparency = 1 }, 0.3)
-        Utility:Tween(Scale, { Scale = 0.95 }, 0.3)
+        Utility:Tween(Splash, { GroupTransparency = 1 }, 0.25)
 
         if Blur then
-            Utility:Tween(Blur, { Size = 0 }, 0.4)
+            Utility:Tween(Blur, { Size = 0 }, 0.35)
         end
 
-        task.wait(0.35)
+        task.wait(0.3)
 
         Splash:Destroy()
-        SplashShadow:Destroy()
 
         if Blur then
             Blur:Destroy()
@@ -1637,17 +2090,12 @@ function Library:CreateWindow(Properties)
 
     PlayIntro()
 
-    -- // Reveal collapsed bar
-    Root.Size = UDim2.fromOffset(PILL_W, PILL_H)
-    Root.Position = Anchor[2] + UDim2.fromOffset(0, IsBottom and 24 or -24)
-
-    Utility:Tween(Root, { Position = Anchor[2] }, 0.55, Enum.EasingStyle.Back)
-    Utility:Tween(Main, { BackgroundTransparency = 0.03 }, 0.4)
-    Utility:Tween(MainStroke, { Transparency = 0 }, 0.4)
-    Utility:Tween(Shadow, { ImageTransparency = 0.5 }, 0.5)
-    Utility:Tween(Pill, { GroupTransparency = 0 }, 0.45)
-
+    -- // Start
+    SelectTab('Commands')
+    StyleTabs(true)
     Refresh()
+
+    Notify('Loaded', 'Press ' .. Utility:KeyCodeToString(Library.Prefix) .. ' to open the menu.', 5, 'success')
 
     return WindowFunctions
 end
