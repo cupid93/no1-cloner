@@ -6,7 +6,7 @@
 ]]
 
 -- Auto-load after teleport / serverhop
-local SCRIPT_URL = "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/raw.lua"
+local SCRIPT_URL = "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/testraw.lua"
 
 local queue = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
 if queue then
@@ -17,12 +17,12 @@ end
 
 -- Load UI library (upload the NEW library.lua to GitHub: it has tabs, configs and the font picker)
 local Library = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/library.lua",
+    "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/testlibrary.lua",
     true
 ))()
 
 local Window = Library:CreateWindow({
-    Name = "House Cloner",
+    Name = "TEST House Cloner",
     IntroText = "House Cloner",
     IntroIcon = "rbxassetid://10618644218",
     IntroBlur = true,
