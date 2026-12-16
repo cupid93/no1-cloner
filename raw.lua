@@ -15,7 +15,7 @@ if queue then
     ]])
 end
 
--- Load UI library (upload the v3 file you sent as library.lua on GitHub)
+-- Load UI library (upload the NEW VisualUI_v3.lua as library.lua on GitHub, it has tab support)
 local Library = loadstring(game:HttpGet(
     "https://raw.githubusercontent.com/cupid93/no1-cloner/refs/heads/main/library.lua",
     true
@@ -61,6 +61,88 @@ local State = {
 local function notify(title, text, kind)
     Window:CreateNotification(title, text, 5, kind or "info")
     print("[House Cloner]", title, "-", text)
+end
+
+-------------------------------------------------
+-- UI tabs
+-------------------------------------------------
+local HousesTab
+local HelpTab
+
+local function hasTabs()
+    if Window.CreateTab then
+        return true
+    end
+
+    notify("Update needed", "Re-upload the newest library.lua (tab support)", "error")
+    return false
+end
+
+local function loadHouseByName(name)
+    local layout, err = LoadHouse.load(name)
+
+    if layout then
+        State.layout = layout
+        notify("Loaded", layout.name .. " | " .. #layout.items .. " pieces", "success")
+    else
+        notify("Load Failed", tostring(err), "error")
+    end
+end
+
+-- Fills the "Saved Houses" tab. Clicking a house loads it.
+local function refreshHouses(show)
+    if not hasTabs() then
+        return
+    end
+
+    HousesTab = HousesTab or Window:CreateTab("Saved Houses")
+    HousesTab:Clear()
+    HousesTab:SetEmptyText("No saved houses yet. Use ;clone then ;save")
+
+    local list = LoadHouse.list()
+
+    for _, name in ipairs(list) do
+        HousesTab:AddRow(name, "Click to load this house", function()
+            loadHouseByName(name)
+        end)
+    end
+
+    HousesTab:SetInfo(#list .. (#list == 1 and " house" or " houses"))
+
+    if show then
+        HousesTab:Show()
+    end
+end
+
+-- Fills the "Help" tab.
+local function showHelp()
+    if not hasTabs() then
+        return
+    end
+
+    if not HelpTab then
+        HelpTab = Window:CreateTab("Help")
+
+        local rows = {
+            { ";clone", "Clone the house you are standing in" },
+            { ";save [name]", "Save the current house" },
+            { ";list", "Open the Saved Houses tab" },
+            { ";load [name]", "Load a saved house" },
+            { ";delete [name]", "Delete a saved house" },
+            { ";paste", "Paste the loaded house into your current house" },
+            { ";serverhop", "Rejoin the game (the script auto-loads again)" },
+            { ";status", "Show the currently loaded house" },
+            { ";help", "Open this tab" },
+        }
+
+        for _, row in ipairs(rows) do
+            HelpTab:AddRow(row[1], row[2])
+        end
+
+        HelpTab:SetInfo(#rows .. " commands")
+    end
+
+    HelpTab:Show()
 end
 
 -------------------------------------------------
@@ -131,6 +213,11 @@ Window:AddCommand("save", {"Name"}, "Save the currently cloned/loaded house", fu
 
     if ok then
         notify("Saved", result .. ".json", "success")
+
+        -- keep the Saved Houses tab up to date if it has been opened
+        if HousesTab then
+            refreshHouses(false)
+        end
     else
         notify("Save Failed", tostring(result), "error")
     end
@@ -138,18 +225,7 @@ end)
 
 -- ;list
 Window:AddCommand("list", {}, "Show all saved houses", function(Arguments, Speaker)
-    local list = LoadHouse.list()
-
-    if #list == 0 then
-        return notify("Saved Houses", "No houses found", "warn")
-    end
-
-    notify("Saved Houses", #list .. " found — check F9 console", "info")
-    print("========== Saved Houses ==========")
-    for i, name in ipairs(list) do
-        print(i .. ". " .. name)
-    end
-    print("==================================")
+    refreshHouses(true)
 end)
 
 -- ;load [name]
@@ -159,13 +235,7 @@ Window:AddCommand("load", {"Name"}, "Load a saved house by name", function(Argum
         return notify("Error", "Usage: ;load housename", "error")
     end
 
-    local layout, err = LoadHouse.load(name)
-    if layout then
-        State.layout = layout
-        notify("Loaded", layout.name .. " | " .. #layout.items .. " pieces", "success")
-    else
-        notify("Load Failed", tostring(err), "error")
-    end
+    loadHouseByName(name)
 end)
 
 -- ;delete [name]
@@ -178,6 +248,10 @@ Window:AddCommand("delete", {"Name"}, "Delete a saved house", function(Arguments
     local ok, err = LoadHouse.delete(name)
     if ok then
         notify("Deleted", name, "success")
+
+        if HousesTab then
+            refreshHouses(false)
+        end
     else
         notify("Delete Failed", tostring(err), "error")
     end
@@ -230,24 +304,11 @@ end)
 
 -- ;help
 Window:AddCommand("help", {}, "Show all House Cloner commands", function(Arguments, Speaker)
-    notify("Commands", "Check F9 console for full list", "info")
-    print([[
-========== House Cloner Commands ==========
-;clone              Clone the house you are standing in
-;save [name]        Save the current house
-;list               List all saved houses
-;load [name]        Load a saved house
-;delete [name]      Delete a saved house
-;paste              Paste into your current house
-;serverhop          Rejoin the game (auto-loads script)
-;status             Show currently loaded house
-;help               Show this help
-===========================================
-]])
+    showHelp()
 end)
 
 -------------------------------------------------
 -- Ready
 -------------------------------------------------
 notify("House Cloner", "Loaded | Press ; to open", "success")
-print("[House Cloner] Ready — Press ; then type a command")
+print("[House Cloner] Ready - Press ; then type a command")
